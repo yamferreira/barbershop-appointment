@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache"
 import { Prisma } from "@/app/generated/prisma"
 import { requireBarbeiro } from "@/app/_lib/auth"
 import { findBlockForBarber } from "@/app/_lib/blocked-dates"
-import { checkBookableSlot } from "@/app/_lib/booking-slot"
+import {
+  checkBookableSlot,
+  lockBarberDay,
+  SlotUnavailable,
+} from "@/app/_lib/booking-slot"
+import { getScheduleConfig } from "@/app/_lib/schedule-config"
 import { db } from "@/app/_lib/prisma"
 import {
   barbershopDateTime,
@@ -142,22 +147,45 @@ export const rescheduleBooking = async (
   // expediente, múltiplo de 5 e sem sobrepor outro agendamento do mesmo
   // barbeiro (o próprio fica de fora). A duração é a coluna do Booking, a
   // soma dos serviços dele.
+  //
+  // Esta passada recusa cedo; a que vale é a de dentro da transação.
+  const schedule = await getScheduleConfig()
   const slot = await checkBookableSlot({
     barberId: booking.barberId,
     start: newDate,
     durationMinutes: booking.durationMinutes,
     excludeBookingId: booking.id,
+    schedule,
   })
   if (!slot.ok) {
     return { success: false as const, message: slot.message }
   }
 
   try {
-    await db.booking.update({
-      where: { id: bookingId },
-      data: { date: newDate },
+    // Trava a agenda do barbeiro no dia de destino e checa de novo dentro da
+    // transação, com o mesmo `tx`: um cliente marcando 9:15 enquanto o
+    // barbeiro move outro para 9:00 não passam os dois.
+    await db.$transaction(async (tx) => {
+      await lockBarberDay(tx, booking.barberId, newDate)
+      const recheck = await checkBookableSlot({
+        barberId: booking.barberId,
+        start: newDate,
+        durationMinutes: booking.durationMinutes,
+        excludeBookingId: booking.id,
+        client: tx,
+        schedule,
+      })
+      if (!recheck.ok) throw new SlotUnavailable(recheck.message)
+
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: { date: newDate },
+      })
     })
   } catch (error) {
+    if (error instanceof SlotUnavailable) {
+      return { success: false as const, message: error.message }
+    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"

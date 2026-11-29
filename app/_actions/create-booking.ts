@@ -5,7 +5,12 @@ import { findBlockForBarber } from "../_lib/blocked-dates"
 import { formatPhone, isValidPhone, normalizePhone } from "../_lib/phone"
 import { db } from "../_lib/prisma"
 import { MAX_ACTIVE_BOOKINGS_PER_PHONE } from "../_lib/schedule"
-import { checkBookableSlot } from "../_lib/booking-slot"
+import {
+  checkBookableSlot,
+  lockBarberDay,
+  SlotUnavailable,
+} from "../_lib/booking-slot"
+import { getScheduleConfig } from "../_lib/schedule-config"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
 
@@ -151,10 +156,15 @@ export const createBooking = async (params: CreateBookingParams) => {
   // intervalo). Grade, agrupamento e antecedência são só da tela: o servidor
   // não os confere, para não recusar quem viu a oferta um instante antes de
   // ela mudar.
+  //
+  // Esta primeira passada só recusa cedo o que já está errado; a que vale é a
+  // de dentro da transação, depois da trava.
+  const schedule = await getScheduleConfig()
   const slot = await checkBookableSlot({
     barberId: barber.id,
     start: params.date,
     durationMinutes: totalDurationMinutes,
+    schedule,
   })
   if (!slot.ok) {
     return { success: false as const, message: slot.message }
@@ -192,6 +202,19 @@ export const createBooking = async (params: CreateBookingParams) => {
         throw new BookingLimitReached()
       }
 
+      // Agenda do barbeiro no dia: trava e checa de novo, com o mesmo `tx`.
+      // Vem depois das travas de telefone e conta, sempre nessa ordem, então
+      // duas transações nunca esperam uma pela outra em ciclo.
+      await lockBarberDay(tx, barber.id, params.date)
+      const recheck = await checkBookableSlot({
+        barberId: barber.id,
+        start: params.date,
+        durationMinutes: totalDurationMinutes,
+        client: tx,
+        schedule,
+      })
+      if (!recheck.ok) throw new SlotUnavailable(recheck.message)
+
       await tx.booking.create({
         data: {
           date: params.date,
@@ -216,6 +239,9 @@ export const createBooking = async (params: CreateBookingParams) => {
     })
     return { success: true as const }
   } catch (error) {
+    if (error instanceof SlotUnavailable) {
+      return { success: false as const, message: error.message }
+    }
     if (error instanceof BookingLimitReached) {
       return {
         success: false as const,
