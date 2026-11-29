@@ -4,18 +4,12 @@ import { revalidatePath } from "next/cache"
 import { Prisma } from "@/app/generated/prisma"
 import { requireBarbeiro } from "@/app/_lib/auth"
 import { findBlockForBarber } from "@/app/_lib/blocked-dates"
-import {
-  CLOSING_HOUR,
-  getBookingEnd,
-  getClosingTime,
-  intervalsOverlap,
-} from "@/app/_lib/schedule"
+import { checkBookableSlot } from "@/app/_lib/booking-slot"
 import { db } from "@/app/_lib/prisma"
 import {
   barbershopDateTime,
   getBarbershopDayKey,
   getBarbershopDayRange,
-  getBarbershopWeekday,
   isDayKey,
 } from "@/app/_lib/timezone"
 
@@ -134,13 +128,6 @@ export const rescheduleBooking = async (
 
   const newDate = barbershopDateTime(novoDia, novoHorario)
 
-  if (getBarbershopWeekday(newDate) === 0) {
-    return {
-      success: false as const,
-      message: "Barbearia fechada aos domingos.",
-    }
-  }
-
   // O reagendamento mantém o barbeiro do agendamento, então o bloqueio que
   // vale é o da barbearia inteira ou o desse barbeiro.
   const blockedDate = await findBlockForBarber(newDate, booking.barberId)
@@ -151,53 +138,18 @@ export const rescheduleBooking = async (
     }
   }
 
-  // A duração vem da coluna do próprio Booking, não do serviço: o agendamento
-  // pode ter vários serviços e ocupa a soma deles, e ler pelo serviço legado
-  // devolveria só a primeira parcela.
-  const newEnd = getBookingEnd(newDate, booking.durationMinutes)
-
-  // O agendamento tem que caber inteiro no expediente: às 19:30 um de 1h
-  // terminaria depois do fechamento.
-  if (newEnd > getClosingTime(newDate)) {
-    return {
-      success: false as const,
-      message: `Esse horário ultrapassa o fechamento (${CLOSING_HOUR}h). Escolha outro.`,
-    }
-  }
-
-  // Conflito é de intervalo, não de horário exato. Um agendamento ocupa
-  // [date, date + durationMinutes), então reagendar para 11:00 algo de 70min
-  // atropela o das 12:00 sem repetir a data — que é tudo que o índice único
-  // parcial `Booking_barberId_date_active_key` pega sozinho.
-  //
-  // Sem filtro por serviço: para o mesmo barbeiro, qualquer agendamento ativo
-  // naquele intervalo conflita, independente do serviço. Os agendamentos dos
-  // outros barbeiros não entram: a agenda de cada um é independente.
-  const day = getBarbershopDayRange(novoDia)
-  const dayBookings = await db.booking.findMany({
-    where: {
-      barberId: booking.barberId,
-      date: { gte: day.start, lt: day.end },
-      id: { not: bookingId },
-      status: { not: "CANCELADO" },
-    },
-    select: { date: true, durationMinutes: true },
+  // Mesma checagem de integridade do `createBooking`: dia aberto, dentro do
+  // expediente, múltiplo de 5 e sem sobrepor outro agendamento do mesmo
+  // barbeiro (o próprio fica de fora). A duração é a coluna do Booking, a
+  // soma dos serviços dele.
+  const slot = await checkBookableSlot({
+    barberId: booking.barberId,
+    start: newDate,
+    durationMinutes: booking.durationMinutes,
+    excludeBookingId: booking.id,
   })
-
-  const hasConflict = dayBookings.some((other) =>
-    intervalsOverlap(
-      newDate,
-      newEnd,
-      other.date,
-      getBookingEnd(other.date, other.durationMinutes),
-    ),
-  )
-
-  if (hasConflict) {
-    return {
-      success: false as const,
-      message: "Já existe um agendamento nesse horário.",
-    }
+  if (!slot.ok) {
+    return { success: false as const, message: slot.message }
   }
 
   try {

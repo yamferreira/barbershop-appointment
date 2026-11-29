@@ -4,20 +4,10 @@ import { Prisma } from "../generated/prisma"
 import { findBlockForBarber } from "../_lib/blocked-dates"
 import { formatPhone, isValidPhone, normalizePhone } from "../_lib/phone"
 import { db } from "../_lib/prisma"
-import {
-  CLOSING_HOUR,
-  getBookingEnd,
-  getClosingTime,
-  intervalsOverlap,
-  MAX_ACTIVE_BOOKINGS_PER_PHONE,
-} from "../_lib/schedule"
+import { MAX_ACTIVE_BOOKINGS_PER_PHONE } from "../_lib/schedule"
+import { checkBookableSlot } from "../_lib/booking-slot"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
-import {
-  getBarbershopDayKey,
-  getBarbershopDayRange,
-  getBarbershopWeekday,
-} from "../_lib/timezone"
 
 /**
  * Mensagem de limite conforme quem pede. Convidado não tem tela de
@@ -97,15 +87,6 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
   }
 
-  // Domingo em São Paulo. `getDay()` puro usaria o fuso do servidor: em UTC,
-  // domingo 22h já é segunda e passava.
-  if (getBarbershopWeekday(params.date) === 0) {
-    return {
-      success: false as const,
-      message: "Barbearia fechada aos domingos.",
-    }
-  }
-
   // `barberId` vem do client, então não dá para confiar nele: precisa existir e
   // estar ativo. Fora isso, qualquer id inventado cairia direto na FK.
   const barber =
@@ -130,10 +111,6 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
   }
 
-  // Validação real de conflito. O índice único parcial só protege contra
-  // (barbeiro, `date`) idênticos, e um agendamento ocupa um intervalo: às 11:00
-  // com 70min atropela o das 12:00 sem repetir a data. A lista de horários do
-  // client filtra isso por conveniência, mas pode estar desatualizada.
   // Repetir o mesmo serviço não muda nada para o cliente e a chave composta de
   // BookingService recusaria a segunda linha, então o pedido é normalizado.
   const serviceIds = [...new Set(params.serviceIds)]
@@ -168,45 +145,19 @@ export const createBooking = async (params: CreateBookingParams) => {
     0,
   )
 
-  const newStart = params.date
-  const newEnd = getBookingEnd(newStart, totalDurationMinutes)
-
-  if (newEnd > getClosingTime(newStart)) {
-    return {
-      success: false as const,
-      message: `Esse horário ultrapassa o fechamento (${CLOSING_HOUR}h). Escolha outro.`,
-    }
-  }
-
-  // Só as reservas deste barbeiro contam: a agenda de cada um é independente.
-  // O dia é o de São Paulo.
-  const day = getBarbershopDayRange(getBarbershopDayKey(params.date))
-  const dayBookings = await db.booking.findMany({
-    where: {
-      barberId: barber.id,
-      date: { gte: day.start, lt: day.end },
-      status: { not: "CANCELADO" },
-    },
-    // A duração vem da coluna do próprio Booking, não do serviço: um
-    // agendamento com vários serviços ocupa a soma deles, e ler pelo serviço
-    // antigo devolveria só a primeira parcela.
-    select: { date: true, durationMinutes: true },
+  // Integridade do horário: dia aberto, dentro do expediente, início em
+  // múltiplo de 5 e sem sobrepor outro agendamento do barbeiro (o índice
+  // único parcial só pega o mesmo início exato; um agendamento ocupa um
+  // intervalo). Grade, agrupamento e antecedência são só da tela: o servidor
+  // não os confere, para não recusar quem viu a oferta um instante antes de
+  // ela mudar.
+  const slot = await checkBookableSlot({
+    barberId: barber.id,
+    start: params.date,
+    durationMinutes: totalDurationMinutes,
   })
-
-  const hasConflict = dayBookings.some((booking) =>
-    intervalsOverlap(
-      newStart,
-      newEnd,
-      booking.date,
-      getBookingEnd(booking.date, booking.durationMinutes),
-    ),
-  )
-
-  if (hasConflict) {
-    return {
-      success: false as const,
-      message: "Esse horário conflita com outro agendamento. Escolha outro.",
-    }
+  if (!slot.ok) {
+    return { success: false as const, message: slot.message }
   }
 
   const userId = session?.user?.id as string | undefined

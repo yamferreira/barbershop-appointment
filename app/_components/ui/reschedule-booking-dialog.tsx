@@ -95,6 +95,8 @@ const RescheduleBookingDialog = ({
             <Input
               id="reschedule-time"
               type="time"
+              // Múltiplos de 5 minutos, a mesma regra que o servidor confere.
+              step={300}
               value={time}
               onChange={(event) => setTime(event.target.value)}
             />
