@@ -2,6 +2,7 @@ import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
 import { db } from "@/app/_lib/prisma"
 import { fromDateOnly } from "@/app/_lib/date-only"
+import AdminScheduleTabs from "@/app/_components/ui/admin-schedule-tabs"
 import BlockDateForm from "@/app/_components/ui/block-date-form"
 import SyncHolidaysButton from "@/app/_components/ui/sync-holidays-button"
 import UnblockDateButton from "@/app/_components/ui/unblock-date-button"
@@ -23,6 +24,7 @@ const AdminBloqueiosPage = async () => {
 
   return (
     <div className="space-y-6 p-5">
+      <AdminScheduleTabs active="/admin/bloqueios" />
       <h1 className="text-xl font-bold">Bloquear dias</h1>
 
       <BlockDateForm barbers={barbers} />
