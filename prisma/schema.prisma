@@ -212,3 +212,38 @@ model BlockedDate {
 
   @@index([date])
 }
+
+/// Horário de funcionamento por dia da semana (0 = domingo, 6 = sábado), em
+/// minutos desde a meia-noite de São Paulo: 540 = 9:00, 1200 = 20:00.
+///
+/// Dia fechado guarda a abertura e o fechamento mesmo assim, para voltar aos
+/// mesmos valores quando reabrir. A barbearia é uma só, então a tabela é
+/// global, sem `barbershopId`.
+///
+/// Os CHECKs (dia de 0 a 6, abertura antes do fechamento, minutos em múltiplos
+/// de 15) estão no SQL da migração `schedule_engine`: o Prisma não os expressa.
+model BusinessHours {
+  weekday     Int      @id @db.SmallInt
+  isOpen      Boolean
+  openMinute  Int
+  closeMinute Int
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+/// Configuração da oferta de horários. Linha única (`id` = 1, garantido por
+/// CHECK na migração).
+///
+/// - `slotStepMinutes`: grade de 15, 30 ou 60 minutos.
+/// - `smartGrouping`: esconde inícios que deixariam uma sobra menor que o
+///   serviço ativo mais curto.
+/// - `minNoticeMinutes`: antecedência mínima (0, 30, 60 ou 120) para os
+///   horários de hoje.
+///
+/// As três só mudam o que a tela oferece: o servidor não as confere.
+model ScheduleSettings {
+  id               Int      @id @default(1) @db.SmallInt
+  slotStepMinutes  Int      @default(30)
+  smartGrouping    Boolean  @default(true)
+  minNoticeMinutes Int      @default(30)
+  updatedAt        DateTime @default(now()) @updatedAt
+}
