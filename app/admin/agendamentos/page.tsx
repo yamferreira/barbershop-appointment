@@ -1,5 +1,6 @@
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
+import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import AdminMonthCalendar from "@/app/_components/ui/admin-month-calendar"
 import AdminBookingItem from "@/app/_components/ui/admin-booking-item"
@@ -22,6 +23,10 @@ interface AdminAgendamentosPageProps {
 const AdminAgendamentosPage = async ({
   searchParams,
 }: AdminAgendamentosPageProps) => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   const { data, barbeiro } = await searchParams
   // Sem `?data=` (ou com uma inválida), hoje em São Paulo, não no servidor.
   const selectedDay = isDayKey(data) ? data : getBarbershopTodayKey()

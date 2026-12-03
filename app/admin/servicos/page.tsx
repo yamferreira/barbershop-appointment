@@ -1,4 +1,5 @@
 import { PlusIcon } from "lucide-react"
+import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import { isCloudinaryConfigured } from "@/app/_lib/cloudinary"
 import { formatDuration } from "@/app/_lib/schedule"
@@ -14,6 +15,10 @@ const formatPrice = (price: number) =>
   )
 
 const AdminServicosPage = async () => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   // Todos, inclusive inativos, na ordem que o cliente vê. A contagem nas duas
   // relações decide se o botão de apagar aparece.
   const services = await db.barbershopService.findMany({

@@ -1,3 +1,4 @@
+import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import { serviceDisplayOrder } from "@/app/_lib/booking-display"
 import AdminBookingItem from "@/app/_components/ui/admin-booking-item"
@@ -12,6 +13,10 @@ interface AdminPageProps {
 }
 
 const AdminPage = async ({ searchParams }: AdminPageProps) => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   const { barbeiro } = await searchParams
   // Hoje em São Paulo. Com `startOfDay(new Date())` no servidor (UTC), das
   // 21h à meia-noite o painel já mostraria o dia seguinte.

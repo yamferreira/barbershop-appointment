@@ -1,5 +1,6 @@
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
+import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import { fromDateOnly } from "@/app/_lib/date-only"
 import AdminScheduleTabs from "@/app/_components/ui/admin-schedule-tabs"
@@ -8,6 +9,10 @@ import SyncHolidaysButton from "@/app/_components/ui/sync-holidays-button"
 import UnblockDateButton from "@/app/_components/ui/unblock-date-button"
 
 const AdminBloqueiosPage = async () => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   const [blockedDates, barbers] = await Promise.all([
     db.blockedDate.findMany({
       include: { barber: { select: { name: true } } },
