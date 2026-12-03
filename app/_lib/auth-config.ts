@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { db } from "@/app/_lib/prisma"
 import NextAuth from "next-auth"
 import GoogleProvider from "next-auth/providers/google"
@@ -5,7 +6,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter"
 import { Adapter } from "next-auth/adapters"
 import type { PrismaClient } from "@prisma/client"
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+const nextAuth = NextAuth({
   // Without this, next-auth v5 rejects requests whose Host header it
   // doesn't already recognize (UntrustedHost) in any production
   // environment that isn't Vercel (which sets this implicitly via the
@@ -37,3 +38,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   },
 })
+
+export const { handlers, signIn, signOut } = nextAuth
+
+/**
+ * Sessão do pedido atual. Com `strategy: "database"`, cada chamada consulta a
+ * sessão no banco, e uma mesma página chama várias vezes (layout de /admin via
+ * `requireBarbeiro`, a própria página, os helpers de `user-bookings`...).
+ *
+ * O `cache` do React guarda o resultado só dentro de UM pedido: nunca passa de
+ * um pedido para outro nem de um usuário para outro. Onde ele não memoiza, a
+ * chamada só volta a ler do banco, como antes.
+ *
+ * Só a forma sem argumentos: ninguém aqui usa `auth` como middleware.
+ */
+export const auth = cache(() => nextAuth.auth())
