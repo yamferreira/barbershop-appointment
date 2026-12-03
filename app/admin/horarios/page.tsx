@@ -1,9 +1,15 @@
 import AdminScheduleTabs from "@/app/_components/ui/admin-schedule-tabs"
 import BusinessHoursForm from "@/app/_components/ui/business-hours-form"
 import { getScheduleConfig } from "@/app/_lib/schedule-config"
+import { requireBarbeiro } from "@/app/_lib/auth"
 
-// O layout de /admin já exige barbeiro; a action confere de novo.
+// A página exige barbeiro aqui mesmo (além do layout), e a action confere de
+// novo.
 const AdminHorariosPage = async () => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   const schedule = await getScheduleConfig()
 
   return (

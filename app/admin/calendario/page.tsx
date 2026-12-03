@@ -1,6 +1,7 @@
 import { headers } from "next/headers"
 import { ShieldAlertIcon } from "lucide-react"
 import { calendarFeedPath } from "@/app/_lib/calendar-token"
+import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import CopyButton from "@/app/_components/ui/copy-button"
 import RegenerateCalendarLinkButton from "@/app/_components/ui/regenerate-calendar-link-button"
@@ -23,11 +24,15 @@ const getOrigin = async () => {
 }
 
 /**
- * Links de assinatura do calendário de cada barbeiro ativo. Protegida pelo
- * layout de /admin (`requireBarbeiro`). É a ÚNICA tela que mostra o
+ * Links de assinatura do calendário de cada barbeiro ativo. Exige barbeiro
+ * aqui mesmo, não só no layout de /admin. É a ÚNICA tela que mostra o
  * `calendarToken`: a consulta abaixo é a única fora do feed que o seleciona.
  */
 const AdminCalendarioPage = async () => {
+  // Primeira linha, antes de qualquer consulta: a página confere o acesso
+  // sozinha, sem depender do layout de /admin.
+  await requireBarbeiro()
+
   const [barbers, { host, proto }] = await Promise.all([
     db.barber.findMany({
       where: { active: true },
