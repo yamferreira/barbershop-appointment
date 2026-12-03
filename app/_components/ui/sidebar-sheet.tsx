@@ -38,7 +38,7 @@ const SideBarSheet = () => {
   const handleLogOutClick = () => signOut()
 
   return (
-    <SheetContent className="overflow-y-auto">
+    <SheetContent className="overflow-y-auto overscroll-contain">
       <SheetHeader>
         <SheetTitle className="font-display text-left text-lg">Menu</SheetTitle>
       </SheetHeader>

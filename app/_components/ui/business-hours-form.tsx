@@ -350,7 +350,7 @@ const BusinessHoursForm = ({ initial }: BusinessHoursFormProps) => {
           if (!open) setConflicts(null)
         }}
       >
-        <DialogContent className="max-h-[85vh] w-[90%] overflow-y-auto rounded-lg">
+        <DialogContent className="max-h-[85dvh] w-[90%] overflow-y-auto overscroll-contain rounded-lg">
           <DialogHeader>
             <DialogTitle>Agendamentos fora do novo horário</DialogTitle>
             <DialogDescription>

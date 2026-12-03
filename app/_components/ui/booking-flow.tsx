@@ -320,7 +320,8 @@ const BookingFlow = ({
 
   return (
     <div className="space-y-5">
-      <div className="grid max-h-[420px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
+      {/* Sem altura máxima nem scroll próprio: a rolagem é só a da página. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {services.map((service, index) => {
           const isSelected = selectedServiceIds.has(service.id)
           const isLast = index === services.length - 1
@@ -402,7 +403,9 @@ const BookingFlow = ({
                   )}
 
                   {times.length > 0 ? (
-                    <div className="flex gap-3 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+                    // Todos os horários à vista, quebrando linha: nada de
+                    // faixa com rolagem lateral dentro da página.
+                    <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                       {times.map((time) => (
                         <Button
                           key={time}
