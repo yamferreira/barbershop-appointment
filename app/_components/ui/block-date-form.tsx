@@ -81,13 +81,25 @@ const BlockDateForm = ({ barbers }: BlockDateFormProps) => {
 
   return (
     <div className="space-y-4">
-      <div className="bg-card rounded-lg border">
+      {/* Cartão creme, na mesma paleta dos outros calendários. */}
+      <div className="surface-cream rounded-xl">
         <Calendar
           mode="single"
           locale={ptBR}
           selected={selectedDay}
           onSelect={setSelectedDay}
           disabled={{ before: calendarDayFromKey(getBarbershopTodayKey()) }}
+          className="rounded-xl [&_button]:rounded-full [&_button[data-selected-single=true]:hover]:bg-[var(--brand-gold)]"
+          classNames={{
+            // Ocupa a largura do cartão, como os outros calendários.
+            root: "w-full",
+            // Hoje: círculo musgo com o número dourado.
+            today:
+              "rounded-full bg-[var(--brand-moss)] font-semibold text-[var(--brand-gold)] [&>button]:hover:bg-transparent [&>button]:hover:text-[var(--brand-gold)]",
+            outside: "text-[var(--brand-moss)]/40",
+            disabled:
+              "text-[var(--brand-day-disabled)] line-through decoration-1",
+          }}
           styles={{
             head_cell: {
               width: "100%",

@@ -152,3 +152,19 @@
     display: none;
   }
 }
+
+/*
+ * Superfície creme dos calendários: reaponta os tokens para texto musgo sobre
+ * creme, e componentes que leem tokens (o Calendar do shadcn) saem certos sem
+ * cor fixa. O primário continua dourado com texto musgo (dia selecionado).
+ */
+.surface-cream {
+  --background: var(--brand-cream);
+  --foreground: var(--brand-moss);
+  --muted-foreground: var(--brand-moss-muted);
+  --accent: rgba(46, 62, 43, 0.1);
+  --accent-foreground: var(--brand-moss);
+  --ring: var(--brand-moss);
+  background-color: var(--brand-cream);
+  color: var(--brand-moss);
+}
