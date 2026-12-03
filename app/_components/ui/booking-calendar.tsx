@@ -63,8 +63,10 @@ const BookingCalendar = ({
     onSelect(day)
   }
 
+  // Cartão creme com texto musgo dentro do card escuro do fluxo. As cores são
+  // diretas, não tokens: o tema do site é escuro e aqui o fundo é claro.
   return (
-    <div className="select-none">
+    <div className="rounded-xl bg-[var(--brand-cream)] p-4 text-[var(--brand-moss)] select-none">
       <div className="mb-4 flex items-center justify-between">
         <p className="text-base font-semibold tracking-tight">
           {capitalize(format(visibleMonth, "LLLL 'de' yyyy", { locale: ptBR }))}
@@ -75,7 +77,7 @@ const BookingCalendar = ({
             aria-label="Mês anterior"
             disabled={!canGoToPreviousMonth}
             onClick={() => setVisibleMonth((month) => subMonths(month, 1))}
-            className="text-foreground/70 hover:bg-brand/10 hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-30"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--brand-moss)]/70 transition-colors hover:bg-[var(--brand-moss)]/10 hover:text-[var(--brand-moss)] disabled:pointer-events-none disabled:opacity-30"
           >
             <ChevronLeftIcon className="h-4 w-4" />
           </button>
@@ -83,7 +85,7 @@ const BookingCalendar = ({
             type="button"
             aria-label="Próximo mês"
             onClick={() => setVisibleMonth((month) => addMonths(month, 1))}
-            className="text-foreground/70 hover:bg-brand/10 hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--brand-moss)]/70 transition-colors hover:bg-[var(--brand-moss)]/10 hover:text-[var(--brand-moss)]"
           >
             <ChevronRightIcon className="h-4 w-4" />
           </button>
@@ -94,7 +96,7 @@ const BookingCalendar = ({
         {weekdayLabels.map((label, index) => (
           <div
             key={index}
-            className="text-muted-foreground pb-2 text-center text-[11px] font-semibold tracking-wider uppercase"
+            className="pb-2 text-center text-[11px] font-semibold tracking-wider text-[var(--brand-moss-muted)] uppercase"
           >
             {label}
           </div>
@@ -122,24 +124,23 @@ const BookingCalendar = ({
                 onClick={() => handleDayClick(day)}
                 className={cn(
                   "relative flex aspect-square w-9 items-center justify-center rounded-full text-sm font-medium tabular-nums transition-all duration-150",
-                  isOutside && "text-muted-foreground/40",
-                  !isOutside && !isSelected && "text-foreground",
-                  isCurrentDay &&
-                    !isSelected &&
-                    "font-semibold text-[var(--brand-gold-text)]",
+                  isOutside && "text-[var(--brand-moss)]/40",
+                  !isOutside && !isSelected && "text-[var(--brand-moss)]",
                   !isDisabled &&
                     !isSelected &&
-                    "hover:bg-brand/10 hover:text-[var(--brand-gold-text)] active:scale-90",
+                    !isCurrentDay &&
+                    "hover:bg-[var(--brand-moss)]/10 active:scale-90",
+                  // Hoje: círculo musgo com o número dourado.
+                  isCurrentDay &&
+                    !isSelected &&
+                    "bg-[var(--brand-moss)] font-semibold text-[var(--brand-gold)] active:scale-90",
                   isSelected &&
-                    "bg-brand text-brand-foreground shadow-brand/30 shadow-md",
+                    "bg-[var(--brand-gold)] font-semibold text-[var(--brand-moss)] shadow-[var(--brand-gold)]/40 shadow-md",
                   isDisabled &&
-                    "text-muted-foreground/30 pointer-events-none line-through decoration-1",
+                    "pointer-events-none text-[var(--brand-day-disabled)] line-through decoration-1",
                 )}
               >
                 {format(day, "d")}
-                {isCurrentDay && !isSelected && (
-                  <span className="bg-brand absolute bottom-1 h-1 w-1 rounded-full" />
-                )}
               </button>
             </div>
           )

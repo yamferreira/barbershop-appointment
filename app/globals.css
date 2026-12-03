@@ -47,99 +47,72 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/*
+ * Paleta Nobre. É o tema do site inteiro, admin incluído, e não segue
+ * claro/escuro. Fica no :root, e não numa classe das páginas, para que menu
+ * lateral, diálogos e toasts (que abrem num portal no <body>) herdem as mesmas
+ * cores sem repetir nada.
+ *
+ * Os tokens do shadcn (background, card, primary...) apontam para a paleta,
+ * então Button, Card, Input, Badge e companhia já saem nas cores da marca.
+ *
+ * Contraste (WCAG): creme #F4F1E8 sobre o fundo ~14:1 e sobre o musgo ~10:1;
+ * #cfc9b3 sobre o musgo ~6.8:1; dourado #D4AF37 sobre o fundo ~7.4:1 e sobre o
+ * musgo ~5.6:1, por isso o dourado vale também como cor de texto (preços,
+ * títulos de seção). Sobre o dourado e sobre o creme, o texto é musgo.
+ */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --brand: oklch(0.47 0.17 293);
-  --brand-foreground: oklch(0.985 0 0);
 
-  /* Nobre — fixed brand identity, does not follow light/dark theme. */
-  --brand-forest: #1d5b45;
-  --brand-gold: #f2c14e;
-  /*
-   * Darkened gold for continuous-reading TEXT (prices, calendar day
-   * numbers) on the light client-facing surfaces below: pure
-   * --brand-gold only has ~1.5:1 contrast against --brand-page /
-   * --brand-card-light, well under the 4.5:1 minimum for text. This
-   * variant keeps the same hue but is dark enough to read (~4.7-5:1).
-   * --brand-gold itself stays reserved for decorative use (icons,
-   * borders, selected-state fills) where that's an accepted tradeoff.
-   */
-  --brand-gold-text: #8a6512;
-  --brand-amber: #e8a33d;
-  --brand-cream: #f7f4ec;
-  --brand-page: #f4f1e8;
-  --brand-card-light: #faf7ee;
-  --brand-charcoal: #2a2620;
   --brand-moss: #2e3e2b;
+  --brand-page: #1e2a1c;
+  /* Musgo um tom acima: fundo de controles segmentados e badges dentro de
+     cards musgo, onde o próprio musgo sumiria. */
+  --brand-moss-raised: #3a4c36;
+  --brand-gold: #d4af37;
   --brand-gold-name: #d9b26a;
+  --brand-cream: #f4f1e8;
+  --brand-cream-muted: #cfc9b3;
+  --brand-gold-border: rgba(212, 175, 55, 0.15);
   --brand-gold-line: rgba(212, 175, 55, 0.25);
-}
+  /* Calendário creme: dia indisponível e rótulos secundários. */
+  --brand-day-disabled: #b9b9a8;
+  --brand-moss-muted: #5d6b58;
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: var(--brand-page);
+  --foreground: var(--brand-cream);
+  --card: var(--brand-moss);
+  --card-foreground: var(--brand-cream);
+  --popover: var(--brand-moss);
+  --popover-foreground: var(--brand-cream);
+  --primary: var(--brand-gold);
+  --primary-foreground: var(--brand-moss);
+  --secondary: var(--brand-moss-raised);
+  --secondary-foreground: var(--brand-cream);
+  --muted: var(--brand-moss-raised);
+  --muted-foreground: var(--brand-cream-muted);
+  --accent: var(--brand-moss-raised);
+  --accent-foreground: var(--brand-cream);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: var(--brand-gold-border);
+  --input: rgba(212, 175, 55, 0.3);
+  --ring: var(--brand-gold);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --brand: oklch(0.64 0.19 293);
-  --brand-foreground: oklch(0.985 0 0);
+  --sidebar: var(--brand-moss);
+  --sidebar-foreground: var(--brand-cream);
+  --sidebar-primary: var(--brand-gold);
+  --sidebar-primary-foreground: var(--brand-moss);
+  --sidebar-accent: var(--brand-moss-raised);
+  --sidebar-accent-foreground: var(--brand-cream);
+  --sidebar-border: var(--brand-gold-border);
+  --sidebar-ring: var(--brand-gold);
+  /* Destaque decorativo (dia selecionado, interruptores, abas ativas). */
+  --brand: var(--brand-gold);
+  --brand-foreground: var(--brand-moss);
 }
 
 @layer base {
@@ -147,14 +120,14 @@
     @apply border-border antialiased;
   }
   /*
-   * Fundo do documento = fundo do site (--brand-page), fixo em qualquer tema:
-   * as cores da marca não seguem claro/escuro. Antes o body pintava
-   * --background, que sob o `.dark` do <html> é quase preto, e era isso que
-   * aparecia como faixa preta ao arrastar além do topo ou do fim da página.
-   * `overscroll-behavior-y: none` corta o "elástico" onde o navegador
-   * respeita a propriedade; onde não respeita, o que aparece é o mesmo creme.
+   * Fundo do documento = fundo do site (--brand-page). É ele que aparece ao
+   * arrastar além do topo ou do fim da página. `overscroll-behavior-y: none`
+   * corta o "elástico" onde o navegador respeita a propriedade; onde não
+   * respeita, o que aparece é o mesmo verde.
    */
   html {
+    /* Controles nativos (select, input de hora) abrem no esquema escuro. */
+    color-scheme: dark;
     background-color: var(--brand-page);
     overscroll-behavior-y: none;
   }
@@ -178,46 +151,4 @@
   *::-webkit-scrollbar {
     display: none;
   }
-}
-
-/*
- * Scoped light theme for client-facing pages (home/booking flow,
- * /bookings history, /barbershop/[id]). Header, footer and the home hero
- * stay on --brand-forest regardless (they set that directly, not through
- * this scope). /admin keeps the original forced dark theme above — this
- * class is only applied inside client-facing page components, never in
- * admin, so admin is unaffected.
- *
- * Reuses the same token names the shadcn primitives already read
- * (bg-background, text-foreground, bg-card, bg-primary, ...) so nested
- * components (Button, Input, Card, BookingCalendar's --brand accent)
- * re-theme automatically without per-component overrides.
- */
-.theme-nobre {
-  --background: var(--brand-page);
-  --foreground: var(--brand-charcoal);
-  --card: var(--brand-card-light);
-  --card-foreground: var(--brand-charcoal);
-  --popover: var(--brand-card-light);
-  --popover-foreground: var(--brand-charcoal);
-  --primary: var(--brand-amber);
-  --primary-foreground: #241f17;
-  --secondary: var(--brand-card-light);
-  --secondary-foreground: var(--brand-charcoal);
-  --muted: var(--brand-card-light);
-  --muted-foreground: #6b6152;
-  --accent: var(--brand-card-light);
-  --accent-foreground: var(--brand-charcoal);
-  --border: #dcd4be;
-  --input: #dcd4be;
-  --ring: var(--brand-amber);
-  /*
-   * BookingCalendar's selected-day fill / today-dot / hover-tint accent
-   * — decorative fills, so pure --brand-gold. The two spots in
-   * booking-calendar.tsx that render gold as TEXT (today's day number,
-   * hover day number) use --brand-gold-text directly instead of this
-   * token, for contrast.
-   */
-  --brand: var(--brand-gold);
-  --brand-foreground: var(--brand-charcoal);
 }

@@ -30,7 +30,7 @@ const AdminBloqueiosPage = async () => {
       <BlockDateForm barbers={barbers} />
 
       <div className="space-y-2">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Feriados nacionais
         </h2>
         <p className="text-muted-foreground text-sm">
@@ -41,7 +41,7 @@ const AdminBloqueiosPage = async () => {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Dias bloqueados
         </h2>
 

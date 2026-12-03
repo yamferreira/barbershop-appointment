@@ -23,19 +23,14 @@ import {
 import { signIn, signOut } from "next-auth/react"
 import { Avatar, AvatarImage } from "./avatar"
 import { useSession } from "next-auth/react"
-import { cn } from "@/app/_lib/utils"
 import NobreLogo from "./nobre-logo"
 
 /*
- * Menu e diálogo de login abrem num portal no <body>, fora de qualquer
- * `.theme-nobre` das páginas, então levam a classe no próprio conteúdo. Como o
- * <html> tem `.dark`, as variantes `dark:` dos botões continuam valendo aqui
- * dentro; por isso os hovers e o botão do Google repetem a cor em `dark:`.
+ * Como o <html> tem `.dark`, as variantes `dark:` dos botões valem aqui
+ * dentro; por isso os hovers repetem a cor em `dark:`.
  */
-const themeClassName = "theme-nobre bg-background text-foreground"
-
 const navItemClassName =
-  "justify-start gap-2 hover:bg-brand/15 hover:text-foreground dark:hover:bg-brand/15 [&_svg]:text-[var(--brand-gold-text)]"
+  "justify-start gap-2 hover:bg-brand/15 hover:text-foreground dark:hover:bg-brand/15 [&_svg]:text-[var(--brand-gold)]"
 
 const SideBarSheet = () => {
   const { data } = useSession()
@@ -43,12 +38,12 @@ const SideBarSheet = () => {
   const handleLogOutClick = () => signOut()
 
   return (
-    <SheetContent className={cn(themeClassName, "overflow-y-auto")}>
+    <SheetContent className="overflow-y-auto">
       <SheetHeader>
         <SheetTitle className="font-display text-left text-lg">Menu</SheetTitle>
       </SheetHeader>
 
-      <div className="flex items-center justify-between gap-3 border-b border-solid py-5 pl-3">
+      <div className="flex items-center justify-between gap-3 border-b border-solid py-5 pr-4 pl-3">
         {data?.user ? (
           <div className="flex items-center gap-2">
             <Avatar>
@@ -74,7 +69,7 @@ const SideBarSheet = () => {
                   <LogInIcon />
                 </Button>
               </DialogTrigger>
-              <DialogContent className={cn(themeClassName, "w-[90%]")}>
+              <DialogContent className="w-[90%]">
                 <DialogHeader>
                   <NobreLogo size="sm" className="mb-2" />
                   <DialogTitle className="font-display">
@@ -84,10 +79,10 @@ const SideBarSheet = () => {
                     Conecte usando sua conta do Google.
                   </DialogDescription>
                 </DialogHeader>
-                {/* Fundo claro e neutro: o "G" fica nas cores originais. */}
+                {/* Fundo creme: o "G" fica nas cores originais e o texto,
+                    musgo, mantém o contraste. */}
                 <Button
-                  variant="outline"
-                  className="bg-card hover:bg-brand/10 dark:bg-card dark:border-border dark:hover:bg-brand/10 mt-2 justify-center gap-1 font-bold"
+                  className="mt-2 justify-center gap-1 bg-[var(--brand-cream)] font-bold text-[var(--brand-moss)] hover:bg-[var(--brand-cream)]/90"
                   onClick={handleLoginWithGoogle}
                 >
                   <GoogleIcon className="size-[18px]" />

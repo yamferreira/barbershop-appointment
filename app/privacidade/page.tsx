@@ -31,7 +31,7 @@ const PrivacyPage = () => {
     <div className="flex flex-1 flex-col">
       <Header />
 
-      <main className="theme-nobre bg-background text-foreground flex-1 p-5">
+      <main className="bg-background text-foreground flex-1 p-5">
         <article className="mx-auto max-w-2xl space-y-8 py-4">
           <header className="space-y-2">
             <h1 className="font-display text-3xl font-bold">
@@ -200,7 +200,7 @@ const PrivacyPage = () => {
               E-mail:{" "}
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="font-semibold text-[var(--brand-gold-text)] underline underline-offset-2"
+                className="font-semibold text-[var(--brand-gold)] underline underline-offset-2"
               >
                 {CONTACT_EMAIL}
               </a>

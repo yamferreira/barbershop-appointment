@@ -94,7 +94,7 @@ const AdminAgendamentosPage = async ({
 
       {/* scroll-mt: a rolagem até aqui para abaixo da navegação fixa do admin. */}
       <div id="agendamentos-do-dia" className="scroll-mt-28 space-y-3">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           {format(selectedDate, "dd 'de' MMMM", { locale: ptBR })}
         </h2>
 

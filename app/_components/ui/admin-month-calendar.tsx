@@ -88,7 +88,8 @@ const AdminMonthCalendar = ({
   }
 
   return (
-    <div className="select-none">
+    // Cartão creme com texto musgo, igual ao calendário de agendamento.
+    <div className="rounded-xl bg-[var(--brand-cream)] p-4 text-[var(--brand-moss)] select-none">
       <div className="mb-4 flex items-center justify-between">
         <p className="text-base font-semibold tracking-tight">
           {capitalize(format(visibleMonth, "LLLL 'de' yyyy", { locale: ptBR }))}
@@ -98,7 +99,7 @@ const AdminMonthCalendar = ({
             type="button"
             aria-label="Mês anterior"
             onClick={() => setVisibleMonth((month) => subMonths(month, 1))}
-            className="text-foreground/70 hover:bg-brand/10 hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--brand-moss)]/70 transition-colors hover:bg-[var(--brand-moss)]/10 hover:text-[var(--brand-moss)]"
           >
             <ChevronLeftIcon className="h-4 w-4" />
           </button>
@@ -106,7 +107,7 @@ const AdminMonthCalendar = ({
             type="button"
             aria-label="Próximo mês"
             onClick={() => setVisibleMonth((month) => addMonths(month, 1))}
-            className="text-foreground/70 hover:bg-brand/10 hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--brand-moss)]/70 transition-colors hover:bg-[var(--brand-moss)]/10 hover:text-[var(--brand-moss)]"
           >
             <ChevronRightIcon className="h-4 w-4" />
           </button>
@@ -117,7 +118,7 @@ const AdminMonthCalendar = ({
         {weekdayLabels.map((label, index) => (
           <div
             key={index}
-            className="text-muted-foreground pb-2 text-center text-[11px] font-semibold tracking-wider uppercase"
+            className="pb-2 text-center text-[11px] font-semibold tracking-wider text-[var(--brand-moss-muted)] uppercase"
           >
             {label}
           </div>
@@ -149,29 +150,31 @@ const AdminMonthCalendar = ({
                 onClick={() => handleDayClick(day)}
                 className={cn(
                   "relative flex aspect-square w-9 items-center justify-center rounded-full text-sm font-medium tabular-nums transition-all duration-150",
-                  isOutside && "text-muted-foreground/40",
-                  !isOutside && !isSelected && !isPastDay && "text-foreground",
-                  isPastDay && "text-muted-foreground/50",
-                  isCurrentDay && !isSelected && "text-brand font-semibold",
-                  !isSelected &&
+                  isOutside && "text-[var(--brand-moss)]/40",
+                  !isOutside &&
+                    !isSelected &&
                     !isPastDay &&
-                    "hover:bg-brand/10 hover:text-brand active:scale-90",
-                  isPastDay && "hover:bg-muted-foreground/10 active:scale-90",
+                    "text-[var(--brand-moss)]",
+                  isPastDay && "text-[var(--brand-moss-muted)]",
+                  !isSelected &&
+                    !isCurrentDay &&
+                    "hover:bg-[var(--brand-moss)]/10 active:scale-90",
+                  // Hoje: círculo musgo com o número dourado.
+                  isCurrentDay &&
+                    !isSelected &&
+                    "bg-[var(--brand-moss)] font-semibold text-[var(--brand-gold)] active:scale-90",
                   isSelected &&
-                    "bg-brand text-brand-foreground shadow-brand/30 shadow-md",
+                    "bg-[var(--brand-gold)] font-semibold text-[var(--brand-moss)] shadow-[var(--brand-gold)]/40 shadow-md",
                 )}
               >
                 {format(day, "d")}
-                {isCurrentDay && !isSelected && (
-                  <span className="bg-brand absolute bottom-1 h-1 w-1 rounded-full" />
-                )}
                 {count > 0 && (
                   <span
                     className={cn(
                       "absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold",
                       isSelected
-                        ? "bg-background text-brand border-brand border"
-                        : "bg-brand text-brand-foreground",
+                        ? "border border-[var(--brand-moss)] bg-[var(--brand-cream)] text-[var(--brand-moss)]"
+                        : "bg-[var(--brand-moss)] text-[var(--brand-gold)] ring-2 ring-[var(--brand-cream)]",
                     )}
                   >
                     {count}

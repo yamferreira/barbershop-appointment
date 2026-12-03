@@ -324,13 +324,13 @@ const BookingFlow = ({
               className={cn(
                 "relative flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-colors",
                 isSelected
-                  ? "border-[var(--brand-gold)] bg-[var(--brand-gold)]/10"
-                  : "bg-secondary hover:border-border border-transparent",
+                  ? "bg-card border-[var(--brand-gold)]"
+                  : "bg-card border-[var(--brand-gold-border)] hover:border-[var(--brand-gold)]/50",
               )}
             >
               {isSelected && (
-                <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--brand-gold)] text-[#2a2620]">
-                  <CheckIcon className="h-3 w-3" />
+                <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--brand-gold)] text-[var(--brand-moss)]">
+                  <CheckIcon className="h-3 w-3" strokeWidth={3} />
                 </span>
               )}
               <div className="relative h-14 w-14">
@@ -342,7 +342,7 @@ const BookingFlow = ({
                 />
               </div>
               <p className="text-xs font-semibold">{service.name}</p>
-              <p className="text-xs font-bold text-[var(--brand-gold-text)]">
+              <p className="text-xs font-bold text-[var(--brand-gold)]">
                 {formatPrice(service.price)}
               </p>
             </button>

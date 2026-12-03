@@ -45,7 +45,7 @@ const ServiceImage = ({ src, alt, sizes, className }: ServiceImageProps) => {
       role="img"
       aria-label={alt}
       className={cn(
-        "absolute inset-0 flex items-center justify-center bg-[var(--brand-forest)] text-[var(--brand-gold)]",
+        "absolute inset-0 flex items-center justify-center bg-[var(--brand-page)] text-[var(--brand-gold)]",
         className,
       )}
     >

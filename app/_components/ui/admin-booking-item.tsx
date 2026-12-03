@@ -36,14 +36,13 @@ const statusLabel: Record<BookingStatus, string> = {
   CANCELADO: "Cancelado",
 }
 
-// Cores fixas, independentes do token --brand: o status precisa continuar
-// reconhecível à primeira vista mesmo com a paleta verde/dourado da marca
-// aplicada ao admin (variant "default" do Badge usa --primary, que sob
-// theme-nobre vira dourado — inadequado pra um status, não um destaque).
+// Cores fixas, independentes da paleta: o status precisa continuar
+// reconhecível à primeira vista (o dourado do Badge "default" é destaque, não
+// status). Tons claros sobre fundo translúcido, legíveis no card musgo.
 const statusClassName: Record<BookingStatus, string> = {
-  CONFIRMADO: "border-blue-200 bg-blue-50 text-blue-700",
-  CONCLUIDO: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  CANCELADO: "border-red-200 bg-red-50 text-red-700",
+  CONFIRMADO: "border-sky-300/40 bg-sky-300/10 text-sky-200",
+  CONCLUIDO: "border-emerald-300/40 bg-emerald-300/10 text-emerald-200",
+  CANCELADO: "border-red-300/40 bg-red-300/10 text-red-200",
 }
 
 const AdminBookingItem = ({

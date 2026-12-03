@@ -48,7 +48,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
   }))
 
   return (
-    <div className="theme-nobre bg-background text-foreground flex-1">
+    <div className="bg-background text-foreground flex-1">
       {/* IMAGEM */}
       <div className="relative h-[250px] w-full">
         <Image
@@ -83,7 +83,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
             <Button
               size="icon"
               variant="outline"
-              className="absolute top-4 right-4"
+              className="absolute top-4 right-4 bg-[var(--brand-moss)]/80 text-[var(--brand-gold)] hover:bg-[var(--brand-moss)]"
             >
               <MenuIcon />
             </Button>
@@ -111,7 +111,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
 
       {/* DESCRIÇÃO */}
       <div className="space-y-2 border-b border-solid p-5">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Sobre nós
         </h2>
         <p className="text-justify text-sm">{barbershop?.description}</p>
@@ -119,7 +119,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
 
       {/* Services — vitrine só de leitura: o agendamento acontece na home. */}
       <div className="space-y-3 border-b border-solid p-5">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Serviços
         </h2>
         <div className="space-y-3">
@@ -141,7 +141,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
                     {service.description}
                   </p>
                   <div className="flex items-center gap-3">
-                    <p className="text-sm font-bold text-[var(--brand-gold-text)]">
+                    <p className="text-sm font-bold text-[var(--brand-gold)]">
                       {formatPrice(service.price)}
                     </p>
                     <p className="text-muted-foreground text-sm">

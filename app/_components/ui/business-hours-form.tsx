@@ -88,7 +88,7 @@ const Switch = ({ checked, onChange, labelledBy, disabled }: SwitchProps) => (
   >
     <span
       className={cn(
-        "inline-block h-5 w-5 rounded-full bg-white shadow transition-transform",
+        "inline-block h-5 w-5 rounded-full bg-[var(--brand-cream)] shadow transition-transform",
         checked ? "translate-x-[22px]" : "translate-x-0.5",
       )}
     />
@@ -187,7 +187,7 @@ const BusinessHoursForm = ({ initial }: BusinessHoursFormProps) => {
   return (
     <div className="space-y-6">
       <section className="space-y-3">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Dias e horários
         </h2>
         <ul className="space-y-2">
@@ -278,7 +278,7 @@ const BusinessHoursForm = ({ initial }: BusinessHoursFormProps) => {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Horários oferecidos ao cliente
         </h2>
 
