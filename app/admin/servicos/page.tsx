@@ -97,6 +97,8 @@ const AdminServicosPage = async () => {
                     <span className="text-muted-foreground">
                       {" · "}
                       {formatDuration(service.durationMinutes)}
+                      {service.includedInOthers &&
+                        " · não soma tempo quando combinado"}
                     </span>
                   </p>
                   {service.description && (
@@ -124,6 +126,7 @@ const AdminServicosPage = async () => {
                     description: service.description,
                     price: price.toFixed(2).replace(".", ","),
                     durationMinutes: service.durationMinutes,
+                    includedInOthers: service.includedInOthers,
                     imageUrl: service.imageUrl,
                   }}
                   trigger={

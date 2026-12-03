@@ -48,3 +48,24 @@ export const calculateBookingTotals = (
 
   return { durationMinutes, totalPrice: totalCents / 100 }
 }
+
+/**
+ * Limite do agrupamento inteligente: sobras menores que isto viram buraco e
+ * os inícios que as criam saem da oferta.
+ *
+ * Conta só os serviços que somam tempo. Os que não somam (Sobrancelha de
+ * 5 min) derrubariam o limite para 5 e desligariam o agrupamento na prática;
+ * eles continuam podendo ocupar qualquer horário oferecido. Se todos tiverem a
+ * flag, vale o menor deles. Sem serviços, 0 (agrupamento desligado).
+ */
+export const getGroupingThresholdMinutes = (
+  services: readonly Pick<
+    BookingTotalsService,
+    "durationMinutes" | "includedInOthers"
+  >[],
+): number => {
+  const timed = services.filter((service) => !service.includedInOthers)
+  const pool = timed.length > 0 ? timed : services
+  if (pool.length === 0) return 0
+  return Math.min(...pool.map((service) => service.durationMinutes))
+}

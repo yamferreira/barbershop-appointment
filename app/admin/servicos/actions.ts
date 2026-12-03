@@ -81,6 +81,7 @@ const serviceSchema = z.object({
       "A duração precisa ser múltiplo de 5 minutos (5, 10, 15...).",
     )
     .max(240, "A duração máxima é 240 minutos."),
+  includedInOthers: z.boolean(),
   removeImage: z.boolean(),
 })
 
@@ -145,6 +146,7 @@ export const saveService = async (
     description: readText(formData, "description"),
     price: readText(formData, "price"),
     durationMinutes: readText(formData, "durationMinutes"),
+    includedInOthers: readText(formData, "includedInOthers") === "true",
     removeImage: readText(formData, "removeImage") === "true",
   })
   if (!parsed.success) {

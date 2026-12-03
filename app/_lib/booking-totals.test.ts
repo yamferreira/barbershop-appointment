@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   type BookingTotalsService,
   calculateBookingTotals,
+  getGroupingThresholdMinutes,
 } from "./booking-totals"
 
 // Roda com TZ=America/Sao_Paulo e com TZ=UTC (`npm test`). A regra não usa
@@ -70,5 +71,26 @@ describe("calculateBookingTotals", () => {
       { durationMinutes: 10, price: 45.9, includedInOthers: true },
     ])
     expect(totals).toEqual({ durationMinutes: 20, totalPrice: 46.2 })
+  })
+})
+
+describe("getGroupingThresholdMinutes", () => {
+  it("usa o menor serviço que soma tempo, ignorando os que não somam", () => {
+    // Cavanhaque (20) e não Sobrancelha (5).
+    expect(getGroupingThresholdMinutes(Object.values(catalog))).toBe(20)
+  })
+
+  it("com todos os serviços sem somar tempo, usa o menor deles", () => {
+    expect(
+      getGroupingThresholdMinutes([
+        catalog.Sobrancelha,
+        catalog.Relaxamento,
+        catalog.Hidratação,
+      ]),
+    ).toBe(5)
+  })
+
+  it("sem serviços, desliga o agrupamento", () => {
+    expect(getGroupingThresholdMinutes([])).toBe(0)
   })
 })
