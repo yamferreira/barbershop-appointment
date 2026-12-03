@@ -11,6 +11,7 @@ import {
   SlotUnavailable,
 } from "../_lib/booking-slot"
 import { getScheduleConfig } from "../_lib/schedule-config"
+import { calculateBookingTotals } from "../_lib/booking-totals"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
 
@@ -131,7 +132,12 @@ export const createBooking = async (params: CreateBookingParams) => {
   // ter sido carregada antes de o barbeiro desativar um, e o id vem do client.
   const services = await db.barbershopService.findMany({
     where: { id: { in: serviceIds }, active: true },
-    select: { id: true, durationMinutes: true },
+    select: {
+      id: true,
+      durationMinutes: true,
+      includedInOthers: true,
+      price: true,
+    },
   })
 
   // `findMany` devolve só o que existe e está ativo: se veio menos do que foi
@@ -145,9 +151,15 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
   }
 
-  const totalDurationMinutes = services.reduce(
-    (sum, service) => sum + service.durationMinutes,
-    0,
+  // Recalculada aqui, a partir dos serviços do banco, com a mesma regra da
+  // tela (`calculateBookingTotals`). O cliente nunca manda a duração. O valor
+  // vira o snapshot `Booking.durationMinutes`.
+  const { durationMinutes: totalDurationMinutes } = calculateBookingTotals(
+    services.map((service) => ({
+      durationMinutes: service.durationMinutes,
+      includedInOthers: service.includedInOthers,
+      price: Number(service.price),
+    })),
   )
 
   // Integridade do horário: dia aberto, dentro do expediente, início em

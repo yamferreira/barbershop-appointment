@@ -25,6 +25,10 @@ import { getBlockedDates } from "@/app/_actions/get-blocked-dates"
 import { getBookings } from "@/app/_actions/get-bookings"
 import { formatDuration } from "@/app/_lib/schedule"
 import {
+  calculateBookingTotals,
+  getGroupingThresholdMinutes,
+} from "@/app/_lib/booking-totals"
+import {
   getDayHours,
   getNotBeforeMinute,
   getOfferedStarts,
@@ -76,6 +80,19 @@ interface BookingFlowProps {
   schedule: PublicSchedule
 }
 
+/**
+ * Último card do grid quando ele sobra sozinho na linha: fica com a largura de
+ * uma coluna, no centro. Em 2 colunas (celular) ocupa a linha inteira e se
+ * centraliza com metade da largura menos meio `gap-3`; em 3 colunas (`sm`) vai
+ * para a coluna do meio.
+ */
+const lastServiceCardClassName = (count: number) =>
+  cn(
+    count % 2 === 1 && "col-span-2 mx-auto w-[calc(50%-0.375rem)]",
+    count % 2 === 1 && "sm:col-span-1 sm:mx-0 sm:w-auto",
+    count % 3 === 1 && "sm:col-start-2",
+  )
+
 const formatPrice = (price: number) =>
   Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     price,
@@ -120,23 +137,16 @@ const BookingFlow = ({
   const selectedServices = services.filter((service) =>
     selectedServiceIds.has(service.id),
   )
-  const totalDurationMinutes = selectedServices.reduce(
-    (sum, service) => sum + service.durationMinutes,
-    0,
-  )
-  const totalPrice = selectedServices.reduce(
-    (sum, service) => sum + service.price,
-    0,
-  )
+  // A mesma regra que o servidor usa ao criar o agendamento: os serviços que
+  // "não somam tempo" só entram no preço quando há outro que soma.
+  const { durationMinutes: totalDurationMinutes, totalPrice } =
+    calculateBookingTotals(selectedServices)
   const selectedServicesLabel = selectedServices
     .map((service) => service.name)
     .join(" + ")
-  // O agrupamento mede as sobras pelo menor serviço ativo: a lista que chega
-  // aqui já é só a dos ativos.
-  const shortestServiceMinutes = services.reduce(
-    (min, service) => Math.min(min, service.durationMinutes),
-    Infinity,
-  )
+  // O agrupamento mede as sobras pelo menor serviço ativo que soma tempo: a
+  // lista que chega aqui já é só a dos ativos.
+  const shortestServiceMinutes = getGroupingThresholdMinutes(services)
 
   useEffect(() => {
     getBlockedDates().then(setBlockedDates)
@@ -207,9 +217,7 @@ const BookingFlow = ({
             hours,
             settings: schedule.settings,
             durationMinutes: totalDurationMinutes,
-            shortestServiceMinutes: Number.isFinite(shortestServiceMinutes)
-              ? shortestServiceMinutes
-              : 0,
+            shortestServiceMinutes,
             bookings: toDayIntervals(barberBookings, selectedDayKey),
             blocks: [],
             notBeforeMinute,
@@ -313,8 +321,9 @@ const BookingFlow = ({
   return (
     <div className="space-y-5">
       <div className="grid max-h-[420px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
-        {services.map((service) => {
+        {services.map((service, index) => {
           const isSelected = selectedServiceIds.has(service.id)
+          const isLast = index === services.length - 1
           return (
             <button
               key={service.id}
@@ -323,6 +332,7 @@ const BookingFlow = ({
               onClick={() => handleServiceToggle(service.id)}
               className={cn(
                 "relative flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-colors",
+                isLast && lastServiceCardClassName(services.length),
                 isSelected
                   ? "bg-card border-[var(--brand-gold)]"
                   : "bg-card border-[var(--brand-gold-border)] hover:border-[var(--brand-gold)]/50",

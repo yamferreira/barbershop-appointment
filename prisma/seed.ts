@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto"
 import { PrismaClient } from "../app/generated/prisma"
+import { SERVICE_CATALOG } from "./service-catalog"
 console.log("Seed rodando")
 const prisma = new PrismaClient()
 
@@ -43,6 +44,31 @@ async function seedDatabase() {
       })
     }
     console.log("Barbeiros garantidos:", BARBERS.join(", "))
+
+    // Catálogo só num banco sem serviços. Com serviços, quem manda é o admin
+    // (/admin/servicos) e, para trocar o catálogo inteiro,
+    // scripts/update-services.ts: o seed nunca sobrescreve preço ou duração
+    // editados pelo barbeiro.
+    const serviceCount = await prisma.barbershopService.count({
+      where: { barbershopId: barbershop.id },
+    })
+    if (serviceCount === 0) {
+      await prisma.barbershopService.createMany({
+        data: SERVICE_CATALOG.map((service, index) => ({
+          barbershopId: barbershop.id,
+          name: service.name,
+          description: service.description,
+          price: service.price,
+          durationMinutes: service.durationMinutes,
+          includedInOthers: service.includedInOthers,
+          imageUrl: service.imageUrl ?? null,
+          position: index + 1,
+        })),
+      })
+      console.log("Catálogo criado:", SERVICE_CATALOG.length, "serviços")
+    } else {
+      console.log("Catálogo já existe, não alterado:", serviceCount, "serviços")
+    }
   } catch (error) {
     console.error("Erro ao rodar o seed:", error)
   } finally {

@@ -33,6 +33,7 @@ export interface AdminServiceFormValues {
   /** Já formatado para o campo, com vírgula: "45,00". */
   price: string
   durationMinutes: number
+  includedInOthers: boolean
   imageUrl: string | null
 }
 
@@ -59,6 +60,7 @@ const AdminServiceForm = ({
   const [description, setDescription] = useState("")
   const [price, setPrice] = useState("")
   const [duration, setDuration] = useState("")
+  const [includedInOthers, setIncludedInOthers] = useState(false)
   // Foto nova já redimensionada, e a URL local para a pré-visualização.
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -74,6 +76,7 @@ const AdminServiceForm = ({
     setDescription(service?.description ?? "")
     setPrice(service?.price ?? "")
     setDuration(service ? String(service.durationMinutes) : "")
+    setIncludedInOthers(service?.includedInOthers ?? false)
     setNewImage(null)
     setPreviewUrl(null)
     setRemoveImage(false)
@@ -132,6 +135,7 @@ const AdminServiceForm = ({
     formData.set("description", description)
     formData.set("price", price)
     formData.set("durationMinutes", duration)
+    formData.set("includedInOthers", String(includedInOthers))
     formData.set("removeImage", String(removeImage))
     if (newImage) formData.set("image", newImage)
 
@@ -238,34 +242,60 @@ const AdminServiceForm = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="service-price">Preço (R$)</Label>
-              <Input
-                id="service-price"
-                inputMode="decimal"
-                value={price}
-                required
-                placeholder="45,00"
-                onChange={(event) => setPrice(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="service-duration">Duração (min)</Label>
-              <Input
-                id="service-duration"
-                type="number"
-                inputMode="numeric"
-                min={5}
-                max={240}
-                step={5}
-                value={duration}
-                required
-                placeholder="30"
-                onChange={(event) => setDuration(event.target.value)}
-              />
-            </div>
+          <div className="space-y-1">
+            <Label htmlFor="service-price">Preço (R$)</Label>
+            <Input
+              id="service-price"
+              inputMode="decimal"
+              value={price}
+              required
+              placeholder="45,00"
+              onChange={(event) => setPrice(event.target.value)}
+            />
           </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="service-duration" className="leading-snug">
+              Duração (min) — quando é o único serviço ou quando soma tempo
+            </Label>
+            <Input
+              id="service-duration"
+              type="number"
+              inputMode="numeric"
+              min={5}
+              max={240}
+              step={5}
+              value={duration}
+              required
+              placeholder="30"
+              onChange={(event) => setDuration(event.target.value)}
+            />
+            <p className="text-muted-foreground text-xs">
+              A partir de 5 minutos, de 5 em 5.
+            </p>
+          </div>
+
+          <label
+            htmlFor="service-included-in-others"
+            className="flex cursor-pointer items-start gap-3 rounded-md border p-3"
+          >
+            <input
+              id="service-included-in-others"
+              type="checkbox"
+              checked={includedInOthers}
+              onChange={(event) => setIncludedInOthers(event.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-[var(--brand-gold)]"
+            />
+            <span className="space-y-1">
+              <span className="block text-sm font-medium">
+                Não soma tempo quando combinado com outros serviços
+              </span>
+              <span className="text-muted-foreground block text-xs">
+                Com outro serviço que soma tempo, este só acrescenta o preço.
+                Sozinho, ocupa a duração acima.
+              </span>
+            </span>
+          </label>
 
           <DialogFooter className="grid grid-cols-2 gap-3">
             <DialogClose asChild>
