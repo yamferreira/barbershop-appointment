@@ -155,7 +155,7 @@ const AdminServiceForm = ({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[90dvh] w-[90%] overflow-y-auto rounded-lg">
+      <DialogContent className="max-h-[90dvh] w-[90%] overflow-y-auto overscroll-contain rounded-lg">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? "Editar serviço" : "Novo serviço"}
