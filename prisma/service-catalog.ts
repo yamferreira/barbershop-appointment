@@ -65,7 +65,8 @@ export const SERVICE_CATALOG: CatalogService[] = [
     durationMinutes: 40,
     includedInOthers: false,
     description: "Alisamento progressivo para fios alinhados e sem frizz.",
-    imageUrl: "/services/progressiva.jpg",
+    // Sem foto por enquanto: o card mostra o ícone padrão até o Luiz enviar
+    // uma em /admin/servicos.
   },
   {
     name: "Hidratação",
