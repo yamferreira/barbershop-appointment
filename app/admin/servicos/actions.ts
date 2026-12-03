@@ -73,6 +73,13 @@ const serviceSchema = z.object({
     .number({ error: "Informe a duração em minutos." })
     .int("A duração precisa ser em minutos inteiros.")
     .min(5, "A duração mínima é 5 minutos.")
+    // Todo início de agendamento cai em múltiplo de 5, e o fim de um
+    // agendamento vira início oferecido: duração fora disso geraria um
+    // horário que o servidor recusa.
+    .multipleOf(
+      5,
+      "A duração precisa ser múltiplo de 5 minutos (5, 10, 15...).",
+    )
     .max(240, "A duração máxima é 240 minutos."),
   removeImage: z.boolean(),
 })

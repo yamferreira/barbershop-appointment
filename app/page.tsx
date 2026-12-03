@@ -7,6 +7,7 @@ import { getConfirmedBookings } from "./_lib/user-bookings"
 import { getActiveBarbers } from "./_actions/get-barbers"
 import { getLastBookingPhone } from "./_lib/last-booking-phone"
 import { formatInBarbershopTz } from "./_lib/timezone"
+import { getScheduleConfig } from "./_lib/schedule-config"
 
 const Home = async () => {
   const session = await auth()
@@ -20,6 +21,8 @@ const Home = async () => {
   // Ambas leem o usuário da sessão; sem login, voltam vazias.
   const confirmedBookings = await getConfirmedBookings()
   const lastPhone = await getLastBookingPhone()
+  // Lido aqui e passado por props: sem endpoint público novo.
+  const schedule = await getScheduleConfig()
   const firstName = session?.user?.name?.split(" ")[0]
   // Data de hoje em São Paulo: no servidor em UTC, depois das 21h já seria
   // amanhã.
@@ -74,6 +77,7 @@ const Home = async () => {
               barbershop={{ name: barbershop.name }}
               barbers={barbers}
               defaultPhone={lastPhone}
+              schedule={schedule}
             />
           ) : (
             <p className="text-muted-foreground text-sm">

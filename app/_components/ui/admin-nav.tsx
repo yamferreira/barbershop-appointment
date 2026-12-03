@@ -6,33 +6,51 @@ import { usePathname } from "next/navigation"
 import {
   ArrowLeftIcon,
   CalendarDaysIcon,
-  CalendarOffIcon,
   CalendarRangeIcon,
+  ClockIcon,
   LayoutDashboardIcon,
   ScissorsIcon,
 } from "lucide-react"
 import { cn } from "@/app/_lib/utils"
 
-const items = [
+interface NavItem {
+  href: string
+  label: string
+  icon: typeof LayoutDashboardIcon
+  /** Outras seções que acendem a mesma aba. */
+  also?: string[]
+}
+
+const items: NavItem[] = [
   { href: "/admin", label: "Painel", icon: LayoutDashboardIcon },
   {
     href: "/admin/agendamentos",
     label: "Agendamentos",
     icon: CalendarDaysIcon,
   },
-  { href: "/admin/bloqueios", label: "Bloqueios", icon: CalendarOffIcon },
+  // Funcionamento e Bloqueios dividem a aba, com um seletor no topo das duas
+  // páginas: uma sexta aba não cabe em 320px.
+  {
+    href: "/admin/horarios",
+    label: "Horários",
+    icon: ClockIcon,
+    also: ["/admin/bloqueios"],
+  },
   { href: "/admin/calendario", label: "Calendário", icon: CalendarRangeIcon },
   { href: "/admin/servicos", label: "Serviços", icon: ScissorsIcon },
 ]
 
+const matches = (pathname: string, href: string) =>
+  pathname === href || pathname.startsWith(`${href}/`)
+
 /**
  * "/admin" só fica ativo nele mesmo (senão estaria ativo em todas as páginas);
- * as outras seções valem também para subcaminhos.
+ * as outras seções valem também para subcaminhos e para as seções em `also`.
  */
-const isActive = (pathname: string, href: string) =>
+const isActive = (pathname: string, { href, also = [] }: NavItem) =>
   href === "/admin"
     ? pathname === href
-    : pathname === href || pathname.startsWith(`${href}/`)
+    : [href, ...also].some((path) => matches(pathname, path))
 
 /**
  * Cabeçalho e navegação de /admin, no verde da marca como o header do site.
@@ -86,8 +104,9 @@ const AdminNav = () => {
 
       <nav aria-label="Seções do painel">
         <ul className="grid grid-cols-5 px-2 sm:flex sm:gap-1 sm:px-4">
-          {items.map(({ href, label, icon: Icon }) => {
-            const active = isActive(pathname, href)
+          {items.map((item) => {
+            const { href, label, icon: Icon } = item
+            const active = isActive(pathname, item)
             return (
               <li key={href} className="min-w-0">
                 <Link

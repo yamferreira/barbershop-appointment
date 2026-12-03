@@ -23,12 +23,15 @@ import { dateOnlyToDayKey } from "@/app/_lib/date-only"
 import { isValidPhone, maskPhone, normalizePhone } from "@/app/_lib/phone"
 import { getBlockedDates } from "@/app/_actions/get-blocked-dates"
 import { getBookings } from "@/app/_actions/get-bookings"
+import { formatDuration } from "@/app/_lib/schedule"
 import {
-  formatDuration,
-  getBookingEnd,
-  getClosingTime,
-  intervalsOverlap,
-} from "@/app/_lib/schedule"
+  getDayHours,
+  getNotBeforeMinute,
+  getOfferedStarts,
+  minutesToTime,
+  type PublicSchedule,
+  toDayIntervals,
+} from "@/app/_lib/schedule-engine"
 import {
   barbershopDateTime,
   calendarDayKey,
@@ -65,20 +68,13 @@ interface BookingFlowProps {
    * pré-preencher o campo. Continua editável.
    */
   defaultPhone?: string | null
+  /**
+   * Horário de funcionamento e ajustes da oferta, lidos no servidor pela
+   * home. Só números e booleanos: dias abertos, abertura, fechamento, grade,
+   * agrupamento e antecedência.
+   */
+  schedule: PublicSchedule
 }
-
-const TIME_LIST = [
-  "09:00",
-  "10:00",
-  "11:00",
-  "12:00",
-  "13:00",
-  "14:00",
-  "15:00",
-  "16:00",
-  "17:00",
-  "18:00",
-]
 
 const formatPrice = (price: number) =>
   Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -90,6 +86,7 @@ const BookingFlow = ({
   barbershop,
   barbers,
   defaultPhone,
+  schedule,
 }: BookingFlowProps) => {
   const { data } = useSession()
   const [selectedServiceIds, setSelectedServiceIds] = useState<Set<string>>(
@@ -134,6 +131,12 @@ const BookingFlow = ({
   const selectedServicesLabel = selectedServices
     .map((service) => service.name)
     .join(" + ")
+  // O agrupamento mede as sobras pelo menor serviço ativo: a lista que chega
+  // aqui já é só a dos ativos.
+  const shortestServiceMinutes = services.reduce(
+    (min, service) => Math.min(min, service.durationMinutes),
+    Infinity,
+  )
 
   useEffect(() => {
     getBlockedDates().then(setBlockedDates)
@@ -159,27 +162,34 @@ const BookingFlow = ({
         (blocked.barberId === null || blocked.barberId === barberId),
     )
 
-  // O dia só some do calendário quando nenhum barbeiro pode atender nele. Se
-  // só um estiver bloqueado, o dia continua e a seção dele avisa. "Hoje" é o
-  // de São Paulo; o dia da semana é o da própria data de parede.
+  // O dia só some do calendário quando a barbearia não abre nele ou nenhum
+  // barbeiro pode atender. Se só um estiver bloqueado, o dia continua e a
+  // seção dele avisa. "Hoje" é o de São Paulo; o dia da semana sai da chave do
+  // dia, sem fuso.
   const isDateDisabled = (date: Date) => {
     const dayKey = calendarDayKey(date)
     if (dayKey < getBarbershopTodayKey()) return true
-    if (date.getDay() === 0) return true
+    if (!getDayHours(schedule.weeklyHours, dayKey).isOpen) return true
     return barbers.every((barber) => isBlockedFor(dayKey, barber.id))
   }
 
-  // Um horário só entra na lista de um barbeiro se o intervalo inteiro do novo
-  // agendamento (início até início + duração total dos serviços marcados) couber
-  // antes do fechamento e não colidir com nenhum agendamento ativo DELE no dia
-  // — e cada um deles também ocupa um intervalo, não só o instante em que
-  // começa. A agenda de cada barbeiro é independente: o Luiz ocupado às 14h não
-  // tira o horário do TH.
+  // Os horários de cada barbeiro saem de `getOfferedStarts`: cabem inteiros
+  // no expediente do dia, não colidem com nenhum agendamento ativo DELE e
+  // seguem a grade, o agrupamento e a antecedência configurados em
+  // /admin/horarios. A agenda de cada barbeiro é independente: o Luiz ocupado
+  // às 14h não tira o horário do TH.
   //
-  // Isso é só conveniência de UX: a validação que vale é a do servidor, em
-  // createBooking.
+  // Isso é só a oferta: a validação que vale é a do servidor, em
+  // createBooking, que confere apenas a integridade do horário.
   const barberSlots = useMemo(() => {
     if (!selectedDayKey || totalDurationMinutes === 0) return []
+
+    const hours = getDayHours(schedule.weeklyHours, selectedDayKey)
+    const notBeforeMinute = getNotBeforeMinute(
+      new Date(),
+      selectedDayKey,
+      schedule.settings.minNoticeMinutes,
+    )
 
     return barbers.map((barber) => {
       const barberBookings = dayBookings.filter(
@@ -193,25 +203,29 @@ const BookingFlow = ({
 
       const times = isBlocked
         ? []
-        : TIME_LIST.filter((time) => {
-            const start = barbershopDateTime(selectedDayKey, time)
-            const end = getBookingEnd(start, totalDurationMinutes)
-
-            if (end > getClosingTime(start)) return false
-
-            return !barberBookings.some((booking) =>
-              intervalsOverlap(
-                start,
-                end,
-                booking.date,
-                getBookingEnd(booking.date, booking.durationMinutes),
-              ),
-            )
-          })
+        : getOfferedStarts({
+            hours,
+            settings: schedule.settings,
+            durationMinutes: totalDurationMinutes,
+            shortestServiceMinutes: Number.isFinite(shortestServiceMinutes)
+              ? shortestServiceMinutes
+              : 0,
+            bookings: toDayIntervals(barberBookings, selectedDayKey),
+            blocks: [],
+            notBeforeMinute,
+          }).map(minutesToTime)
 
       return { barber, isBlocked, times }
     })
-  }, [selectedDayKey, dayBookings, blockedDates, barbers, totalDurationMinutes])
+  }, [
+    selectedDayKey,
+    dayBookings,
+    blockedDates,
+    barbers,
+    totalDurationMinutes,
+    shortestServiceMinutes,
+    schedule,
+  ])
 
   // Com um único barbeiro ativo não há escolha a fazer: os horários dele são os
   // horários da barbearia, sem título por barbeiro, e o barbeiro vai junto do
