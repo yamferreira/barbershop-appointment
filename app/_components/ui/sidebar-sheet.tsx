@@ -24,6 +24,7 @@ import { signIn, signOut } from "next-auth/react"
 import { Avatar, AvatarImage } from "./avatar"
 import { useSession } from "next-auth/react"
 import { cn } from "@/app/_lib/utils"
+import NobreLogo from "./nobre-logo"
 
 /*
  * Menu e diálogo de login abrem num portal no <body>, fora de qualquer
@@ -75,6 +76,7 @@ const SideBarSheet = () => {
               </DialogTrigger>
               <DialogContent className={cn(themeClassName, "w-[90%]")}>
                 <DialogHeader>
+                  <NobreLogo size="sm" className="mb-2" />
                   <DialogTitle className="font-display">
                     Faça seu login na plataforma
                   </DialogTitle>

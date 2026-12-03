@@ -40,6 +40,7 @@
   --color-brand-foreground: var(--brand-foreground);
   --color-brand: var(--brand);
   --font-display: var(--font-fraunces);
+  --font-brand: var(--font-cinzel);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -100,6 +101,9 @@
   --brand-page: #f4f1e8;
   --brand-card-light: #faf7ee;
   --brand-charcoal: #2a2620;
+  --brand-moss: #2e3e2b;
+  --brand-gold-name: #d9b26a;
+  --brand-gold-line: rgba(212, 175, 55, 0.25);
 }
 
 .dark {

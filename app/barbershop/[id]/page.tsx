@@ -10,6 +10,7 @@ import { Sheet, SheetTrigger } from "@/app/_components/ui/sheet"
 import SidebarSheet from "@/app/_components/ui/sidebar-sheet"
 import { formatDuration } from "@/app/_lib/schedule"
 import ServiceImage from "@/app/_components/ui/service-image"
+import NobreLogo from "@/app/_components/ui/nobre-logo"
 
 const formatPrice = (price: number) =>
   Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -56,6 +57,15 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
           fill
           className="object-cover"
         />
+        {/* Escurece o topo da foto para a logo dourada ficar legível. */}
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
+        <Link
+          href="/"
+          aria-label="Nobre Barbearia, início"
+          className="absolute top-3 left-1/2 -translate-x-1/2"
+        >
+          <NobreLogo size="sm" />
+        </Link>
 
         <Button
           size="icon"

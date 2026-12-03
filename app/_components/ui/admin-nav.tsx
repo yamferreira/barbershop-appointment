@@ -1,6 +1,5 @@
 "use client"
 
-import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
@@ -12,6 +11,7 @@ import {
   ScissorsIcon,
 } from "lucide-react"
 import { cn } from "@/app/_lib/utils"
+import NobreLogo from "./nobre-logo"
 
 interface NavItem {
   href: string
@@ -64,30 +64,13 @@ const AdminNav = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-[var(--brand-forest)] text-[var(--brand-cream)]">
-      <div className="flex items-center justify-between gap-3 px-4 pt-2">
+      <div className="flex items-center justify-between gap-3 px-4 pt-3">
         <Link
           href="/admin"
-          className="flex items-center gap-2"
+          className="flex items-center gap-3"
           aria-label="Nobre · Painel do barbeiro"
         >
-          <span className="flex items-center gap-1">
-            <Image
-              src="/brand/nobre-crown.png"
-              height={16}
-              width={27}
-              alt=""
-              className="h-[16px] w-[27px]"
-              priority
-            />
-            <Image
-              src="/brand/nobre-wordmark.png"
-              height={18}
-              width={89}
-              alt=""
-              className="h-[18px] w-[89px]"
-              priority
-            />
-          </span>
+          <NobreLogo size="sm" priority />
           <span className="hidden text-xs font-medium text-[var(--brand-cream)]/60 sm:inline">
             Painel do barbeiro
           </span>

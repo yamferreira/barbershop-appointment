@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Inter, Fraunces } from "next/font/google"
+import { Inter, Fraunces, Cinzel } from "next/font/google"
 import "./globals.css"
 import { Toaster } from "./_components/ui/sonner"
 import Footer from "./_components/ui/footer"
@@ -16,6 +16,13 @@ const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],
   weight: ["700", "900"],
+})
+
+// Nome "NOBRE" da logo, e só ele.
+const cinzel = Cinzel({
+  variable: "--font-cinzel",
+  subsets: ["latin"],
+  weight: ["600"],
 })
 
 // const geistSans = Geist({
@@ -40,7 +47,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${inter.variable} ${fraunces.variable} antialiased`}>
+      <body
+        className={`${inter.variable} ${fraunces.variable} ${cinzel.variable} antialiased`}
+      >
         <AuthProvider>
           {/* Pelo menos a altura da tela (dvh acompanha a barra do navegador
               no celular), com o rodapé sempre no fim. O miolo é flex para
