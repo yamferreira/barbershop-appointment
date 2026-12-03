@@ -1,6 +1,6 @@
 import { isFuture } from "date-fns"
 import { formatInBarbershopTz } from "../../_lib/timezone"
-import { Avatar, AvatarImage } from "./avatar"
+import NobreLogo from "./nobre-logo"
 import { Badge } from "./badge"
 import CancelBookingDialog from "./cancel-booking-dialog"
 import { Card, CardContent } from "./card"
@@ -51,9 +51,10 @@ const BookingItem = ({ booking, showBarber = true }: BookingItemProps) => {
 
           {barbershop && (
             <div className="flex min-w-0 items-center gap-2">
-              <Avatar className="h-6 w-6 shrink-0">
-                <AvatarImage src={barbershop.imageUrl} />
-              </Avatar>
+              {/* Logo da casa, e não a foto da barbearia salva no banco. */}
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--brand-gold-line)] bg-[var(--brand-moss)]">
+                <NobreLogo size="xs" variant="symbol" />
+              </span>
               <p className="truncate text-sm">{barbershop.name}</p>
             </div>
           )}

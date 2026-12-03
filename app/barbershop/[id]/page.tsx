@@ -1,6 +1,5 @@
 import { db } from "@/app/_lib/prisma"
 import { ChevronLeftIcon, MapPinIcon, MenuIcon, StarIcon } from "lucide-react"
-import Image from "next/image"
 import { Button } from "@/app/_components/ui/button"
 import { Card, CardContent } from "@/app/_components/ui/card"
 import Link from "next/link"
@@ -49,22 +48,11 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
 
   return (
     <div className="bg-background text-foreground flex-1">
-      {/* IMAGEM */}
-      <div className="relative h-[250px] w-full">
-        <Image
-          alt={barbershop.name}
-          src={barbershop?.imageUrl}
-          fill
-          className="object-cover"
-        />
-        {/* Escurece o topo da foto para a logo dourada ficar legível. */}
-        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
-        <Link
-          href="/"
-          aria-label="Nobre Barbearia, início"
-          className="absolute top-3 left-1/2 -translate-x-1/2"
-        >
-          <NobreLogo size="sm" />
+      {/* TOPO: a logo da casa. A foto salva no banco (`imageUrl`) era a logo
+          antiga e não aparece mais. */}
+      <div className="relative flex h-[250px] w-full items-center justify-center border-b border-[var(--brand-gold-line)] bg-[var(--brand-moss)]">
+        <Link href="/" aria-label="Nobre Barbearia, início">
+          <NobreLogo priority />
         </Link>
 
         <Button

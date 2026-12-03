@@ -10,7 +10,9 @@ const NOBRE_BARBEARIA = {
     "R. Virgílio Martins de Oliveira, 438 - Centro, Francisco Morato - SP, 07901-020",
   phone: ["11913346096"],
   description: "Cortes de cabelo e barba com hora marcada.",
-  imageUrl: "/logoluizdois.png",
+  // Campo obrigatório no schema, mas nenhuma tela o mostra: a logo é o
+  // componente NobreLogo.
+  imageUrl: "/nobre-simbolo.svg",
 }
 
 const BARBERS = ["Luiz", "TH"]
