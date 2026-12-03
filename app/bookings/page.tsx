@@ -25,7 +25,7 @@ const BookingsPage = async () => {
     <div className="flex flex-1 flex-col">
       <Header />
 
-      <div className="theme-nobre bg-background text-foreground flex flex-1 flex-col space-y-6 p-5">
+      <div className="bg-background text-foreground flex flex-1 flex-col space-y-6 p-5">
         <h1 className="text-xl font-bold">Agendamentos</h1>
 
         {confirmedBookings.length === 0 && finishedBookings.length === 0 && (
@@ -36,7 +36,7 @@ const BookingsPage = async () => {
 
         {confirmedBookings.length > 0 && (
           <div className="space-y-3">
-            <h2 className="text-muted-foreground text-xs font-bold uppercase">
+            <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
               Confirmados
             </h2>
             {confirmedBookings.map((booking) => (
@@ -51,7 +51,7 @@ const BookingsPage = async () => {
 
         {finishedBookings.length > 0 && (
           <div className="space-y-3">
-            <h2 className="text-muted-foreground text-xs font-bold uppercase">
+            <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
               Finalizados
             </h2>
             {finishedBookings.map((booking) => (

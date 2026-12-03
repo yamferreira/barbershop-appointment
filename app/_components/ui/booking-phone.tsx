@@ -20,9 +20,8 @@ interface BookingPhoneProps {
  * telefone". Sem hooks, então serve em server e client components (lista do
  * admin e aviso de bloqueio).
  *
- * Sem cor fixa nos links: a lista do admin é clara (`.theme-nobre`) e o
- * diálogo de bloqueio é escuro (fica fora do escopo da marca), e herdar a cor
- * do texto mantém o contraste nos dois.
+ * Sem cor fixa nos links: herdar a cor do texto mantém o contraste onde quer
+ * que o telefone apareça (card do admin, diálogo de bloqueio).
  */
 const BookingPhone = ({ phone, className }: BookingPhoneProps) => {
   const digits = phone ? normalizePhone(phone) : ""

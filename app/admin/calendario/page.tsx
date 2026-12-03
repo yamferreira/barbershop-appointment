@@ -49,7 +49,7 @@ const AdminCalendarioPage = async () => {
 
       <div
         role="note"
-        className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        className="text-foreground flex gap-3 rounded-lg border border-[var(--brand-gold)]/50 bg-[var(--brand-gold)]/10 p-3 text-sm [&>svg]:text-[var(--brand-gold)]"
       >
         <ShieldAlertIcon
           className="mt-0.5 size-4 shrink-0"
@@ -114,7 +114,7 @@ const AdminCalendarioPage = async () => {
       })}
 
       <section className="space-y-3 text-sm">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Como assinar
         </h2>
         <div className="space-y-1">

@@ -39,20 +39,20 @@ const Home = async () => {
   return (
     <div className="flex flex-1 flex-col">
       <Header />
-      <div className="bg-[var(--brand-forest)] px-5 pt-6 pb-8">
+      <div className="px-5 pt-6 pb-3">
         <h2 className="font-display text-3xl font-bold text-[var(--brand-cream)]">
           Olá{firstName ? `, ${firstName}` : ""}!
         </h2>
-        <p className="text-sm text-[var(--brand-cream)]/70">
+        <p className="text-sm text-[var(--brand-cream-muted)]">
           {barbershop ? `${barbershop.name} · ` : ""}
           {capitalizedToday}.
         </p>
       </div>
 
-      <div className="theme-nobre bg-background text-foreground flex flex-1 flex-col px-5 py-5">
+      <div className="bg-background text-foreground flex flex-1 flex-col px-5 py-5">
         {confirmedBookings.length > 0 && (
           <div className="pb-6">
-            <h2 className="text-muted-foreground mb-3 text-xs font-bold uppercase">
+            <h2 className="mb-3 text-xs font-bold text-[var(--brand-gold)] uppercase">
               Agendamentos
             </h2>
             <div className="space-y-3">
@@ -68,7 +68,7 @@ const Home = async () => {
         )}
 
         <div className="flex-1">
-          <h2 className="text-muted-foreground mb-3 text-xs font-bold uppercase">
+          <h2 className="mb-3 text-xs font-bold text-[var(--brand-gold)] uppercase">
             Novo agendamento
           </h2>
           {barbershop ? (

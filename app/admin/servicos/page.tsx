@@ -91,7 +91,7 @@ const AdminServicosPage = async () => {
                     )}
                   </div>
                   <p className="text-sm">
-                    <span className="font-bold text-[var(--brand-gold-text)]">
+                    <span className="font-bold text-[var(--brand-gold)]">
                       {formatPrice(price)}
                     </span>
                     <span className="text-muted-foreground">

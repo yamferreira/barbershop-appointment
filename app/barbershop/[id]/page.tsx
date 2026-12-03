@@ -10,6 +10,7 @@ import { Sheet, SheetTrigger } from "@/app/_components/ui/sheet"
 import SidebarSheet from "@/app/_components/ui/sidebar-sheet"
 import { formatDuration } from "@/app/_lib/schedule"
 import ServiceImage from "@/app/_components/ui/service-image"
+import NobreLogo from "@/app/_components/ui/nobre-logo"
 
 const formatPrice = (price: number) =>
   Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -47,7 +48,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
   }))
 
   return (
-    <div className="theme-nobre bg-background text-foreground flex-1">
+    <div className="bg-background text-foreground flex-1">
       {/* IMAGEM */}
       <div className="relative h-[250px] w-full">
         <Image
@@ -56,6 +57,15 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
           fill
           className="object-cover"
         />
+        {/* Escurece o topo da foto para a logo dourada ficar legível. */}
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
+        <Link
+          href="/"
+          aria-label="Nobre Barbearia, início"
+          className="absolute top-3 left-1/2 -translate-x-1/2"
+        >
+          <NobreLogo size="sm" />
+        </Link>
 
         <Button
           size="icon"
@@ -73,7 +83,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
             <Button
               size="icon"
               variant="outline"
-              className="absolute top-4 right-4"
+              className="absolute top-4 right-4 bg-[var(--brand-moss)]/80 text-[var(--brand-gold)] hover:bg-[var(--brand-moss)]"
             >
               <MenuIcon />
             </Button>
@@ -101,7 +111,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
 
       {/* DESCRIÇÃO */}
       <div className="space-y-2 border-b border-solid p-5">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Sobre nós
         </h2>
         <p className="text-justify text-sm">{barbershop?.description}</p>
@@ -109,7 +119,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
 
       {/* Services — vitrine só de leitura: o agendamento acontece na home. */}
       <div className="space-y-3 border-b border-solid p-5">
-        <h2 className="text-muted-foreground text-xs font-bold uppercase">
+        <h2 className="text-xs font-bold text-[var(--brand-gold)] uppercase">
           Serviços
         </h2>
         <div className="space-y-3">
@@ -131,7 +141,7 @@ const BarbershopPage = async ({ params }: BarbershopPageProps) => {
                     {service.description}
                   </p>
                   <div className="flex items-center gap-3">
-                    <p className="text-sm font-bold text-[var(--brand-gold-text)]">
+                    <p className="text-sm font-bold text-[var(--brand-gold)]">
                       {formatPrice(service.price)}
                     </p>
                     <p className="text-muted-foreground text-sm">

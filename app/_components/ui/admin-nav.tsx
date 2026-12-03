@@ -1,6 +1,5 @@
 "use client"
 
-import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
@@ -12,6 +11,7 @@ import {
   ScissorsIcon,
 } from "lucide-react"
 import { cn } from "@/app/_lib/utils"
+import NobreLogo from "./nobre-logo"
 
 interface NavItem {
   href: string
@@ -63,39 +63,22 @@ const AdminNav = () => {
   const pathname = usePathname()
 
   return (
-    <header className="sticky top-0 z-40 bg-[var(--brand-forest)] text-[var(--brand-cream)]">
-      <div className="flex items-center justify-between gap-3 px-4 pt-2">
+    <header className="sticky top-0 z-40 border-b border-[var(--brand-gold-line)] bg-[var(--brand-moss)] text-[var(--brand-cream)]">
+      <div className="flex items-center justify-between gap-3 px-4 pt-3">
         <Link
           href="/admin"
-          className="flex items-center gap-2"
+          className="flex items-center gap-3"
           aria-label="Nobre · Painel do barbeiro"
         >
-          <span className="flex items-center gap-1">
-            <Image
-              src="/brand/nobre-crown.png"
-              height={16}
-              width={27}
-              alt=""
-              className="h-[16px] w-[27px]"
-              priority
-            />
-            <Image
-              src="/brand/nobre-wordmark.png"
-              height={18}
-              width={89}
-              alt=""
-              className="h-[18px] w-[89px]"
-              priority
-            />
-          </span>
-          <span className="hidden text-xs font-medium text-[var(--brand-cream)]/60 sm:inline">
+          <NobreLogo size="sm" priority />
+          <span className="hidden text-xs font-medium text-[var(--brand-cream-muted)] sm:inline">
             Painel do barbeiro
           </span>
         </Link>
 
         <Link
           href="/"
-          className="flex items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-[var(--brand-cream)]/80 transition-colors hover:bg-white/10 hover:text-[var(--brand-cream)] focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none sm:text-sm"
+          className="flex items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-[var(--brand-cream-muted)] transition-colors hover:bg-white/10 hover:text-[var(--brand-cream)] focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none sm:text-sm"
         >
           <ArrowLeftIcon className="size-4" aria-hidden="true" />
           Voltar ao site
@@ -116,7 +99,7 @@ const AdminNav = () => {
                     "flex min-h-12 flex-col items-center justify-center gap-1 border-b-2 px-1 pt-1.5 pb-2 text-[11px] font-medium transition-colors focus-visible:bg-white/10 focus-visible:outline-none sm:flex-row sm:gap-2 sm:px-3 sm:text-sm",
                     active
                       ? "border-[var(--brand-gold)] text-[var(--brand-gold)]"
-                      : "border-transparent text-[var(--brand-cream)]/70 hover:text-[var(--brand-cream)]",
+                      : "border-transparent text-[var(--brand-cream-muted)] hover:text-[var(--brand-cream)]",
                   )}
                 >
                   <Icon className="size-[18px] shrink-0" aria-hidden="true" />

@@ -14,8 +14,8 @@ const NotFound = () => {
     <div className="flex flex-1 flex-col">
       <Header />
 
-      <main className="theme-nobre bg-background text-foreground flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
-        <p className="text-sm font-bold tracking-widest text-[var(--brand-gold-text)]">
+      <main className="bg-background text-foreground flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
+        <p className="text-sm font-bold tracking-widest text-[var(--brand-gold)]">
           ERRO 404
         </p>
         <h1 className="font-display text-3xl font-bold">
