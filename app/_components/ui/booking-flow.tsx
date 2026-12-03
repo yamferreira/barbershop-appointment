@@ -24,6 +24,7 @@ import { isValidPhone, maskPhone, normalizePhone } from "@/app/_lib/phone"
 import { getBlockedDates } from "@/app/_actions/get-blocked-dates"
 import { getBookings } from "@/app/_actions/get-bookings"
 import { formatDuration } from "@/app/_lib/schedule"
+import { calculateBookingTotals } from "@/app/_lib/booking-totals"
 import {
   getDayHours,
   getNotBeforeMinute,
@@ -120,14 +121,10 @@ const BookingFlow = ({
   const selectedServices = services.filter((service) =>
     selectedServiceIds.has(service.id),
   )
-  const totalDurationMinutes = selectedServices.reduce(
-    (sum, service) => sum + service.durationMinutes,
-    0,
-  )
-  const totalPrice = selectedServices.reduce(
-    (sum, service) => sum + service.price,
-    0,
-  )
+  // A mesma regra que o servidor usa ao criar o agendamento: os serviços que
+  // "não somam tempo" só entram no preço quando há outro que soma.
+  const { durationMinutes: totalDurationMinutes, totalPrice } =
+    calculateBookingTotals(selectedServices)
   const selectedServicesLabel = selectedServices
     .map((service) => service.name)
     .join(" + ")

@@ -114,22 +114,28 @@ model Barbershop {
 ///
 /// `imageUrl` é opcional: sem foto, a tela mostra o ícone padrão.
 model BarbershopService {
-  id              String           @id @default(uuid())
-  barbershopId    String
-  name            String
-  description     String
-  imageUrl        String?
-  price           Decimal          @db.Decimal(10, 2)
-  durationMinutes Int
-  position        Int
-  active          Boolean          @default(true)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  barbershop      Barbershop       @relation(fields: [barbershopId], references: [id])
+  id               String           @id @default(uuid())
+  barbershopId     String
+  name             String
+  description      String
+  imageUrl         String?
+  price            Decimal          @db.Decimal(10, 2)
+  // Tempo que o serviço ocupa quando é o único escolhido, ou quando soma tempo
+  // com os outros. Ver `calculateBookingTotals` (app/_lib/booking-totals.ts).
+  durationMinutes  Int
+  // "Não soma tempo quando combinado com outros serviços": com pelo menos um
+  // serviço sem a flag na seleção, este não acrescenta minutos (só preço).
+  // Sozinho ou só com outros que também têm a flag, ocupa `durationMinutes`.
+  includedInOthers Boolean          @default(false)
+  position         Int
+  active           Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  barbershop       Barbershop       @relation(fields: [barbershopId], references: [id])
   // `bookings` é a relação antiga (1 serviço por agendamento) e existe só
   // durante a transição para `bookingServices`. Sai na migração seguinte.
-  bookings        Booking[]
-  bookingServices BookingService[]
+  bookings         Booking[]
+  bookingServices  BookingService[]
 }
 
 model Booking {
