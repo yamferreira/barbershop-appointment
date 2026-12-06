@@ -36,6 +36,7 @@ import {
   type PublicSchedule,
   toDayIntervals,
 } from "@/app/_lib/schedule-engine"
+import { getBlockedIntervals } from "@/app/_lib/time-blocks"
 import {
   barbershopDateTime,
   calendarDayKey,
@@ -75,7 +76,8 @@ interface BookingFlowProps {
   /**
    * Horário de funcionamento e ajustes da oferta, lidos no servidor pela
    * home. Só números e booleanos: dias abertos, abertura, fechamento, grade,
-   * agrupamento e antecedência.
+   * agrupamento, antecedência e as faixas dos bloqueios de horário (sem o
+   * nome).
    */
   schedule: PublicSchedule
 }
@@ -184,8 +186,10 @@ const BookingFlow = ({
   }
 
   // Os horários de cada barbeiro saem de `getOfferedStarts`: cabem inteiros
-  // no expediente do dia, não colidem com nenhum agendamento ativo DELE e
-  // seguem a grade, o agrupamento e a antecedência configurados em
+  // no expediente do dia, não colidem com nenhum agendamento ativo DELE nem
+  // com um bloqueio de horário dele ou da barbearia (o almoço: nenhum início
+  // cujo intervalo se sobreponha a ele), e seguem a grade, o
+  // agrupamento e a antecedência configurados em
   // /admin/horarios. A agenda de cada barbeiro é independente: o Luiz ocupado
   // às 14h não tira o horário do TH.
   //
@@ -219,7 +223,12 @@ const BookingFlow = ({
             durationMinutes: totalDurationMinutes,
             shortestServiceMinutes,
             bookings: toDayIntervals(barberBookings, selectedDayKey),
-            blocks: [],
+            // A mesma função que o servidor usa ao recusar.
+            blocks: getBlockedIntervals(
+              schedule.timeBlocks,
+              selectedDayKey,
+              barber.id,
+            ),
             notBeforeMinute,
           }).map(minutesToTime)
 

@@ -11,6 +11,8 @@ import {
   type PublicSchedule,
   type Weekday,
 } from "./schedule-engine"
+import { getPublicTimeBlocks } from "./time-block-store"
+import { getBarbershopTodayKey } from "./timezone"
 
 /**
  * Horário de funcionamento e ajustes da oferta, como o banco guarda.
@@ -18,15 +20,19 @@ import {
  * Server-only e fora de "use server" de propósito: não é endpoint. A home lê
  * isto no servidor e passa ao booking-flow por props, e as actions de
  * agendamento leem direto. O que sai daqui é só número e booleano (dias,
- * abertura, fechamento, grade, agrupamento, antecedência), nada de texto.
+ * abertura, fechamento, grade, agrupamento, antecedência, e os minutos e dias
+ * dos bloqueios de horário), nada de texto: o nome do bloqueio fica no banco.
  *
  * Linha que faltar volta para o padrão (o mesmo que a migração insere). Se as
  * tabelas nem existirem (código publicado antes da migração, erro P2021), o
- * padrão também vale, para a home não cair: o erro fica no log.
+ * padrão também vale, para a home não cair: o erro fica no log. A tabela de
+ * bloqueios de horário tem o mesmo cuidado, à parte (`getPublicTimeBlocks`):
+ * sem ela, a agenda segue sem bloqueios, mas com o horário de verdade.
  */
 export const getScheduleConfig = async (): Promise<PublicSchedule> => {
   try {
-    const [rows, settings] = await Promise.all([
+    // Uma rodada só: os três em paralelo.
+    const [rows, settings, timeBlocks] = await Promise.all([
       db.businessHours.findMany({
         select: {
           weekday: true,
@@ -43,6 +49,7 @@ export const getScheduleConfig = async (): Promise<PublicSchedule> => {
           minNoticeMinutes: true,
         },
       }),
+      getPublicTimeBlocks(getBarbershopTodayKey()),
     ])
 
     const weeklyHours: DayHours[] = DEFAULT_WEEKLY_HOURS.map((fallback) => {
@@ -69,6 +76,7 @@ export const getScheduleConfig = async (): Promise<PublicSchedule> => {
           ? settings.minNoticeMinutes
           : DEFAULT_OFFER_SETTINGS.minNoticeMinutes,
       },
+      timeBlocks,
     }
   } catch (error) {
     if (
@@ -82,6 +90,7 @@ export const getScheduleConfig = async (): Promise<PublicSchedule> => {
       return {
         weeklyHours: DEFAULT_WEEKLY_HOURS.map((day) => ({ ...day })),
         settings: { ...DEFAULT_OFFER_SETTINGS },
+        timeBlocks: [],
       }
     }
     throw error

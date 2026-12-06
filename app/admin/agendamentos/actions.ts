@@ -9,6 +9,7 @@ import {
   lockBarberDay,
   SlotUnavailable,
 } from "@/app/_lib/booking-slot"
+import type { CollidingTimeBlock } from "@/app/_lib/time-blocks"
 import { getScheduleConfig } from "@/app/_lib/schedule-config"
 import { db } from "@/app/_lib/prisma"
 import {
@@ -91,17 +92,49 @@ export const updateBookingStatus = async (
   return { success: true as const }
 }
 
+export type RescheduleResult =
+  | { success: true }
+  /**
+   * Nada foi gravado: o horário cai num bloqueio de horário (almoço). A tela
+   * pergunta se reagenda mesmo assim e, se sim, chama de novo com
+   * `confirmed`.
+   */
+  | {
+      success: false
+      needsConfirmation: true
+      timeBlocks: CollidingTimeBlock[]
+    }
+  | { success: false; needsConfirmation?: false; message: string }
+
+/**
+ * O bloqueio de horário apareceu entre a primeira checagem e a de dentro da
+ * transação: desfaz e volta a pedir confirmação.
+ */
+class NeedsTimeBlockConfirmation extends Error {
+  constructor(readonly timeBlocks: CollidingTimeBlock[]) {
+    super("needs time block confirmation")
+  }
+}
+
 /**
  * `novoDia` é "yyyy-MM-dd" e `novoHorario` "HH:mm", ambos de parede em São
  * Paulo: o instante é montado aqui, no fuso da barbearia, e não no do
  * servidor (em UTC, 16:00 virava 13:00 de São Paulo).
+ *
+ * Por cima de um bloqueio de horário o barbeiro pode, mas com aviso: sem
+ * `confirmed`, a resposta é "precisa de confirmação" (não um erro) com os
+ * bloqueios no caminho; com `confirmed`, grava. O resto (expediente, outro
+ * agendamento, dia bloqueado) continua recusado de vez.
  */
 export const rescheduleBooking = async (
   bookingId: string,
   novoDia: string,
   novoHorario: string,
-) => {
+  confirmed?: boolean,
+): Promise<RescheduleResult> => {
   await requireBarbeiro()
+
+  const allowTimeBlocks = confirmed === true
 
   const booking = await db.booking.findUnique({
     where: { id: bookingId },
@@ -156,8 +189,16 @@ export const rescheduleBooking = async (
     durationMinutes: booking.durationMinutes,
     excludeBookingId: booking.id,
     schedule,
+    allowTimeBlocks,
   })
   if (!slot.ok) {
+    if (slot.reason === "TIME_BLOCK") {
+      return {
+        success: false,
+        needsConfirmation: true,
+        timeBlocks: slot.timeBlocks,
+      }
+    }
     return { success: false as const, message: slot.message }
   }
 
@@ -174,8 +215,14 @@ export const rescheduleBooking = async (
         excludeBookingId: booking.id,
         client: tx,
         schedule,
+        allowTimeBlocks,
       })
-      if (!recheck.ok) throw new SlotUnavailable(recheck.message)
+      if (!recheck.ok) {
+        if (recheck.reason === "TIME_BLOCK") {
+          throw new NeedsTimeBlockConfirmation(recheck.timeBlocks)
+        }
+        throw new SlotUnavailable(recheck.message)
+      }
 
       await tx.booking.update({
         where: { id: bookingId },
@@ -183,6 +230,13 @@ export const rescheduleBooking = async (
       })
     })
   } catch (error) {
+    if (error instanceof NeedsTimeBlockConfirmation) {
+      return {
+        success: false,
+        needsConfirmation: true,
+        timeBlocks: error.timeBlocks,
+      }
+    }
     if (error instanceof SlotUnavailable) {
       return { success: false as const, message: error.message }
     }

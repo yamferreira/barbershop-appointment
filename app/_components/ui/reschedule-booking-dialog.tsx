@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react"
 import { toast } from "sonner"
 import { rescheduleBooking } from "@/app/admin/agendamentos/actions"
+import type { CollidingTimeBlock } from "@/app/_lib/time-blocks"
 import { formatInBarbershopTz } from "@/app/_lib/timezone"
 import { Button } from "./button"
 import { Input } from "./input"
@@ -17,6 +18,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./dialog"
+
+/** "Esse horário cai no bloqueio Almoço (12:00–13:00)." */
+const describeTimeBlocks = (blocks: CollidingTimeBlock[]) => {
+  const names = blocks.map(
+    (block) => `${block.name} (${block.start}–${block.end})`,
+  )
+  return names.length === 1
+    ? `Esse horário cai no bloqueio ${names[0]}.`
+    : `Esse horário cai nos bloqueios ${names.join(" e ")}.`
+}
 
 interface RescheduleBookingDialogProps {
   bookingId: string
@@ -36,22 +47,44 @@ const RescheduleBookingDialog = ({
   )
   const [time, setTime] = useState(formatInBarbershopTz(currentDate, "HH:mm"))
   const [error, setError] = useState<string | null>(null)
+  // Bloqueios de horário no caminho do horário escolhido: enquanto houver,
+  // o diálogo pergunta se reagenda mesmo assim. Nada foi gravado ainda.
+  const [pendingBlocks, setPendingBlocks] = useState<
+    CollidingTimeBlock[] | null
+  >(null)
 
-  const handleReschedule = () => {
+  const handleReschedule = (confirmed?: boolean) => {
     setError(null)
     startTransition(async () => {
       // O dia vai como texto: o servidor monta o instante em São Paulo.
-      const result = await rescheduleBooking(bookingId, date, time)
+      const result = await rescheduleBooking(bookingId, date, time, confirmed)
 
       if (!result.success) {
+        if (result.needsConfirmation) {
+          setPendingBlocks(result.timeBlocks)
+          return
+        }
+        setPendingBlocks(null)
         setError(result.message)
         toast.error(result.message)
         return
       }
 
+      setPendingBlocks(null)
       toast.success("Agendamento reagendado com sucesso!")
       setIsDialogOpen(false)
     })
+  }
+
+  // Trocar a data ou o horário invalida a pergunta: o aviso era daquele
+  // horário.
+  const changeDate = (value: string) => {
+    setDate(value)
+    setPendingBlocks(null)
+  }
+  const changeTime = (value: string) => {
+    setTime(value)
+    setPendingBlocks(null)
   }
 
   return (
@@ -63,6 +96,7 @@ const RescheduleBookingDialog = ({
           setDate(formatInBarbershopTz(currentDate, "yyyy-MM-dd"))
           setTime(formatInBarbershopTz(currentDate, "HH:mm"))
           setError(null)
+          setPendingBlocks(null)
         }
       }}
     >
@@ -87,7 +121,7 @@ const RescheduleBookingDialog = ({
               id="reschedule-date"
               type="date"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => changeDate(event.target.value)}
             />
           </div>
           <div className="space-y-1">
@@ -98,27 +132,59 @@ const RescheduleBookingDialog = ({
               // Múltiplos de 5 minutos, a mesma regra que o servidor confere.
               step={300}
               value={time}
-              onChange={(event) => setTime(event.target.value)}
+              onChange={(event) => changeTime(event.target.value)}
             />
           </div>
         </div>
 
         {error && <p className="text-destructive text-sm">{error}</p>}
 
-        <DialogFooter className="grid grid-cols-2 gap-3">
-          <DialogClose asChild>
-            <Button variant="secondary" className="w-full" disabled={isPending}>
-              Voltar
+        {pendingBlocks ? (
+          <>
+            <p
+              role="alert"
+              className="rounded-lg border border-[var(--brand-gold-line)] bg-[var(--brand-gold)]/10 p-3 text-sm"
+            >
+              {describeTimeBlocks(pendingBlocks)} Reagendar mesmo assim?
+            </p>
+            <DialogFooter className="grid grid-cols-2 gap-3">
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={isPending}
+                onClick={() => setPendingBlocks(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                className="w-full"
+                onClick={() => handleReschedule(true)}
+                disabled={isPending}
+              >
+                {isPending ? "Salvando..." : "Reagendar mesmo assim"}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <DialogFooter className="grid grid-cols-2 gap-3">
+            <DialogClose asChild>
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={isPending}
+              >
+                Voltar
+              </Button>
+            </DialogClose>
+            <Button
+              className="w-full"
+              onClick={() => handleReschedule()}
+              disabled={isPending || !date || !time}
+            >
+              {isPending ? "Salvando..." : "Confirmar"}
             </Button>
-          </DialogClose>
-          <Button
-            className="w-full"
-            onClick={handleReschedule}
-            disabled={isPending || !date || !time}
-          >
-            {isPending ? "Salvando..." : "Confirmar"}
-          </Button>
-        </DialogFooter>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   )

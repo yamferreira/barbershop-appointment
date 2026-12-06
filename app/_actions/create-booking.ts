@@ -165,7 +165,9 @@ export const createBooking = async (params: CreateBookingParams) => {
   // Integridade do horário: dia aberto, dentro do expediente, início em
   // múltiplo de 5 e sem sobrepor outro agendamento do barbeiro (o índice
   // único parcial só pega o mesmo início exato; um agendamento ocupa um
-  // intervalo). Grade, agrupamento e antecedência são só da tela: o servidor
+  // intervalo) nem um bloqueio de horário dele ou da barbearia (almoço): o
+  // cliente nunca grava por cima, a confirmação é só do admin. A duração
+  // usada é a recalculada acima. Grade, agrupamento e antecedência são só da tela: o servidor
   // não os confere, para não recusar quem viu a oferta um instante antes de
   // ela mudar.
   //

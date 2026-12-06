@@ -12,9 +12,25 @@ import {
   toDayIntervals,
   validateSlot,
 } from "./schedule-engine"
+import { findDayTimeBlocks } from "./time-block-store"
+import { type CollidingTimeBlock, intervalsOverlap } from "./time-blocks"
 import { getBarbershopDayKey, getBarbershopDayRange } from "./timezone"
 
-export type SlotCheck = { ok: true } | { ok: false; message: string }
+export type { CollidingTimeBlock }
+
+export type SlotCheck =
+  | { ok: true }
+  /**
+   * Só o bloqueio de horário atrapalha. O cliente recebe `message`, sem o
+   * nome; o reagendamento do admin usa `timeBlocks` para pedir confirmação.
+   */
+  | {
+      ok: false
+      reason: "TIME_BLOCK"
+      message: string
+      timeBlocks: CollidingTimeBlock[]
+    }
+  | { ok: false; reason: "OTHER"; message: string }
 
 /**
  * Horário que deixou de estar livre dentro da transação: aborta e desfaz,
@@ -62,16 +78,22 @@ const messageFor = (reason: SlotViolation, hours: DayHours) => {
     case "OVERLAPS_BOOKING":
       return "Esse horário conflita com outro agendamento. Escolha outro."
     case "OVERLAPS_BLOCK":
-      return "Esse horário está bloqueado. Escolha outro."
+      // Sem o nome do bloqueio: é texto livre do barbeiro.
+      return "Esse horário cai num intervalo sem atendimento. Escolha outro horário."
   }
 }
 
 /**
  * A checagem de integridade que `createBooking` e `rescheduleBooking`
- * compartilham: carrega o horário do dia e os agendamentos ativos do
- * barbeiro e chama `validateSlot`. Não confere grade, agrupamento nem
- * antecedência (são só de oferta), nem o bloqueio de dia inteiro, que segue
- * em `findBlockForBarber`.
+ * compartilham: carrega o horário do dia, os agendamentos ativos e os
+ * bloqueios de horário do barbeiro e chama `validateSlot`. Não confere grade,
+ * agrupamento nem antecedência (são só de oferta), nem o bloqueio de dia
+ * inteiro, que segue em `findBlockForBarber`.
+ *
+ * Bloqueio de horário é regra de intervalo: com almoço 12:00–13:00, 11:30 de
+ * 30 min passa (termina 12:00, encostar não é sobrepor) e 11:45 não. Para o
+ * cliente, recusa sempre. O admin pode passar `allowTimeBlocks` depois de
+ * confirmar o aviso; agendamento, expediente e o resto continuam valendo.
  *
  * `client` existe para a checagem rodar dentro de uma transação, com o mesmo
  * client que vai gravar.
@@ -85,6 +107,7 @@ export const checkBookableSlot = async ({
   excludeBookingId,
   client = db,
   schedule,
+  allowTimeBlocks = false,
 }: {
   barberId: string
   start: Date
@@ -94,6 +117,8 @@ export const checkBookableSlot = async ({
   client?: Prisma.TransactionClient
   /** Já carregado por quem chama, para não ler duas vezes. */
   schedule?: PublicSchedule
+  /** Só o admin, depois de confirmar: grava por cima do bloqueio de horário. */
+  allowTimeBlocks?: boolean
 }): Promise<SlotCheck> => {
   const config = schedule ?? (await getScheduleConfig())
   const dayKey = getBarbershopDayKey(start)
@@ -102,33 +127,58 @@ export const checkBookableSlot = async ({
   // Minuto cheio: `toDayIntervals` lê o relógio em HH:mm, então 9:00:30
   // passaria como 9:00 e seria gravado com os 30 segundos.
   if (start.getUTCSeconds() !== 0 || start.getUTCMilliseconds() !== 0) {
-    return { ok: false, message: messageFor("NOT_ON_5_MIN", hours) }
+    return {
+      ok: false,
+      reason: "OTHER",
+      message: messageFor("NOT_ON_5_MIN", hours),
+    }
   }
 
   const day = getBarbershopDayRange(dayKey)
-  const dayBookings = await client.booking.findMany({
-    where: {
-      barberId,
-      date: { gte: day.start, lt: day.end },
-      status: { not: "CANCELADO" },
-      ...(excludeBookingId && { id: { not: excludeBookingId } }),
-    },
-    // A duração vem da coluna do próprio Booking, não do serviço: um
-    // agendamento com vários serviços ocupa a soma deles.
-    select: { date: true, durationMinutes: true },
-  })
+  // Os dois com o mesmo `client`: dentro da transação, depois da trava, a
+  // leitura já vê o que foi gravado antes dela.
+  const [dayBookings, dayTimeBlocks] = await Promise.all([
+    client.booking.findMany({
+      where: {
+        barberId,
+        date: { gte: day.start, lt: day.end },
+        status: { not: "CANCELADO" },
+        ...(excludeBookingId && { id: { not: excludeBookingId } }),
+      },
+      // A duração vem da coluna do próprio Booking, não do serviço: um
+      // agendamento com vários serviços ocupa a soma deles.
+      select: { date: true, durationMinutes: true },
+    }),
+    findDayTimeBlocks({ dayKey, barberId, client }),
+  ])
 
   const [slot] = toDayIntervals([{ date: start, durationMinutes }], dayKey)
+  // `validateSlot` olha agendamentos antes de bloqueios: horário que bate em
+  // outro cliente é recusado mesmo para o admin, com ou sem confirmação.
   const result = validateSlot({
     hours,
     startMinute: slot.start,
     durationMinutes,
     bookings: toDayIntervals(dayBookings, dayKey),
-    // Bloqueio de faixa dentro do dia chega na próxima branch.
-    blocks: [],
+    blocks: allowTimeBlocks ? [] : dayTimeBlocks,
   })
 
-  return result.ok
-    ? result
-    : { ok: false, message: messageFor(result.reason, hours) }
+  if (result.ok) return result
+
+  const message = messageFor(result.reason, hours)
+  if (result.reason !== "OVERLAPS_BLOCK") {
+    return { ok: false, reason: "OTHER", message }
+  }
+  return {
+    ok: false,
+    reason: "TIME_BLOCK",
+    message,
+    timeBlocks: dayTimeBlocks
+      .filter((block) => intervalsOverlap(slot, block))
+      .map((block) => ({
+        name: block.name,
+        start: minutesToTime(block.start),
+        end: minutesToTime(block.end),
+      })),
+  }
 }
