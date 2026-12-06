@@ -7,6 +7,8 @@ import AdminBookingItem from "@/app/_components/ui/admin-booking-item"
 import AdminBarberFilter from "@/app/_components/ui/admin-barber-filter"
 import { getMonthGridRange } from "@/app/_lib/calendar-grid"
 import { serviceDisplayOrder } from "@/app/_lib/booking-display"
+import { minutesToTime, toDayIntervals } from "@/app/_lib/schedule-engine"
+import { findDayTimeBlocks } from "@/app/_lib/time-block-store"
 import {
   calendarDayFromKey,
   calendarDayKey,
@@ -54,7 +56,7 @@ const AdminAgendamentosPage = async ({
     ? barbers.find((barber) => barber.id === barbeiro)?.id
     : undefined
 
-  const [bookings, monthCounts] = await Promise.all([
+  const [bookings, monthCounts, dayTimeBlocks] = await Promise.all([
     db.booking.findMany({
       where: {
         ...(selectedBarberId && { barberId: selectedBarberId }),
@@ -76,7 +78,33 @@ const AdminAgendamentosPage = async ({
       to: calendarDayKey(gridEnd),
       barberId: selectedBarberId,
     }),
+    // Os do barbeiro filtrado e os da barbearia inteira; em "Todos", todos.
+    findDayTimeBlocks({ dayKey: selectedDay, barberId: selectedBarberId }),
   ])
+
+  // A agenda real do dia: os bloqueios de horário entram entre os
+  // agendamentos confirmados, pela hora. Concluídos e cancelados continuam
+  // depois, na ordem de status de antes.
+  const barberNames = new Map(barbers.map((barber) => [barber.id, barber.name]))
+  type DayEntry =
+    | { kind: "booking"; booking: (typeof bookings)[number] }
+    | { kind: "block"; block: (typeof dayTimeBlocks)[number] }
+  const confirmed = bookings.filter((b) => b.status === "CONFIRMADO")
+  const others = bookings.filter((b) => b.status !== "CONFIRMADO")
+  const startOf = (booking: (typeof bookings)[number]) =>
+    toDayIntervals([booking], selectedDay)[0].start
+  const timeline: DayEntry[] = [
+    ...confirmed.map((booking) => ({ kind: "booking" as const, booking })),
+    ...dayTimeBlocks.map((block) => ({ kind: "block" as const, block })),
+  ].sort(
+    (a, b) =>
+      (a.kind === "block" ? a.block.start : startOf(a.booking)) -
+      (b.kind === "block" ? b.block.start : startOf(b.booking)),
+  )
+  const entries: DayEntry[] = [
+    ...timeline,
+    ...others.map((booking) => ({ kind: "booking" as const, booking })),
+  ]
 
   return (
     <div className="space-y-6 p-5">
@@ -109,15 +137,37 @@ const AdminAgendamentosPage = async ({
           </p>
         )}
 
-        {bookings.length > 0 && (
+        {entries.length > 0 && (
           <div className="space-y-3">
-            {bookings.map((booking) => (
-              <AdminBookingItem
-                key={booking.id}
-                booking={booking}
-                soleActiveBarberId={soleActiveBarberId}
-              />
-            ))}
+            {entries.map((entry) =>
+              entry.kind === "booking" ? (
+                <AdminBookingItem
+                  key={entry.booking.id}
+                  booking={entry.booking}
+                  soleActiveBarberId={soleActiveBarberId}
+                />
+              ) : (
+                // Linha discreta, sem ação: só para o barbeiro ver a agenda
+                // como o cliente vê. Editar fica em /admin/bloqueios.
+                <div
+                  key={`block-${entry.block.id}`}
+                  className="text-muted-foreground flex items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--brand-gold-border)] bg-[var(--brand-moss-muted)]/15 px-4 py-2 text-sm"
+                >
+                  <span className="min-w-0 truncate">
+                    {entry.block.name}
+                    {/* Em "Todos", o bloqueio de um barbeiro diz de quem é. */}
+                    {!selectedBarberId &&
+                      showBarberFilter &&
+                      entry.block.barberId &&
+                      ` · ${barberNames.get(entry.block.barberId) ?? ""}`}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {minutesToTime(entry.block.start)}–
+                    {minutesToTime(entry.block.end)}
+                  </span>
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>

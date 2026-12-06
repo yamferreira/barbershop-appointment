@@ -21,6 +21,7 @@ import {
 import { cn } from "@/app/_lib/utils"
 import BookingPhone from "./booking-phone"
 import { Button } from "./button"
+import Switch from "./switch"
 import {
   Dialog,
   DialogClose,
@@ -64,36 +65,6 @@ const CLOSE_OPTIONS = quarterHours(HOURS_GRANULARITY, MINUTES_PER_DAY)
 
 const selectClassName =
   "border-input bg-background h-9 w-full rounded-md border px-2 text-sm tabular-nums disabled:opacity-50"
-
-interface SwitchProps {
-  checked: boolean
-  onChange: (checked: boolean) => void
-  labelledBy: string
-  disabled?: boolean
-}
-
-/** Interruptor simples, sem dependência nova: um botão com `role="switch"`. */
-const Switch = ({ checked, onChange, labelledBy, disabled }: SwitchProps) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-labelledby={labelledBy}
-    disabled={disabled}
-    onClick={() => onChange(!checked)}
-    className={cn(
-      "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none disabled:opacity-50",
-      checked ? "bg-brand" : "bg-muted-foreground/30",
-    )}
-  >
-    <span
-      className={cn(
-        "inline-block h-5 w-5 rounded-full bg-[var(--brand-cream)] shadow transition-transform",
-        checked ? "translate-x-[22px]" : "translate-x-0.5",
-      )}
-    />
-  </button>
-)
 
 interface SegmentedProps<T extends number> {
   label: string
