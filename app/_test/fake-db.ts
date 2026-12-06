@@ -1,6 +1,6 @@
 /**
  * Banco falso em memória para os testes das actions (`createBooking`,
- * `rescheduleBooking`). Nada aqui fala com o Postgres: o banco é único e
+ * `rescheduleBooking`, `saveTimeBlock`, `deleteTimeBlock`). Nada aqui fala com o Postgres: o banco é único e
  * compartilhado com o site no ar, e os testes não podem gravar nele.
  *
  * Implementa só as consultas que essas actions fazem, com os filtros que elas
@@ -15,6 +15,8 @@ export interface FakeBooking {
   date: Date
   durationMinutes: number
   status: "CONFIRMADO" | "CONCLUIDO" | "CANCELADO"
+  guestName?: string
+  guestPhone?: string
 }
 
 export interface FakeTimeBlock {
@@ -31,6 +33,7 @@ export interface FakeTimeBlock {
 }
 
 interface DateRange {
+  gt?: Date
   gte?: Date
   lt?: Date
 }
@@ -38,7 +41,7 @@ interface DateRange {
 interface BookingWhere {
   barberId?: string
   date?: DateRange
-  status?: { not?: string }
+  status?: string | { not?: string }
   id?: { not?: string }
 }
 
@@ -71,12 +74,24 @@ export const resetFakeDb = () => {
   state.log = []
 }
 
+const matchesStatus = (status: string, filter: BookingWhere["status"]) =>
+  filter === undefined
+    ? true
+    : typeof filter === "string"
+      ? status === filter
+      : filter.not === undefined || status !== filter.not
+
 const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
   (where.barberId === undefined || booking.barberId === where.barberId) &&
+  (where.date?.gt === undefined || booking.date > where.date.gt) &&
   (where.date?.gte === undefined || booking.date >= where.date.gte) &&
   (where.date?.lt === undefined || booking.date < where.date.lt) &&
-  (where.status?.not === undefined || booking.status !== where.status.not) &&
+  matchesStatus(booking.status, where.status) &&
   (where.id?.not === undefined || booking.id !== where.id.not)
+
+const BARBER_NAMES: Record<string, string> = { luiz: "Luiz", th: "TH" }
+
+let nextTimeBlockId = 1
 
 const pick = <T extends object>(row: T, select?: Record<string, unknown>) => {
   if (!select) return { ...row }
@@ -127,13 +142,57 @@ const makeClient = (inTx: boolean) => {
           : state.timeBlocks
         return rows.filter((row) => row.active).map((row) => pick(row, select))
       },
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = state.timeBlocks.find((block) => block.id === where.id)
+        return row ? { ...row } : null
+      },
+      create: async ({ data }: { data: Omit<FakeTimeBlock, "id"> }) => {
+        log("timeBlock.create")
+        const row = { id: `tb${nextTimeBlockId++}`, ...data }
+        state.timeBlocks.push(row)
+        return row
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string }
+        data: Partial<FakeTimeBlock>
+      }) => {
+        log("timeBlock.update")
+        const row = state.timeBlocks.find((block) => block.id === where.id)
+        if (!row) throw new Error("not found")
+        Object.assign(row, data)
+        return row
+      },
+      deleteMany: async ({ where }: { where: { id: string } }) => {
+        const before = state.timeBlocks.length
+        state.timeBlocks = state.timeBlocks.filter(
+          (block) => block.id !== where.id,
+        )
+        return { count: before - state.timeBlocks.length }
+      },
     },
     booking: {
-      findMany: async ({ where }: { where?: BookingWhere } = {}) => {
+      findMany: async ({
+        where,
+        include,
+      }: { where?: BookingWhere; include?: object } = {}) => {
         log("booking.findMany")
         return state.bookings
           .filter((booking) => matchesBooking(booking, where))
-          .map((booking) => ({ ...booking }))
+          .sort((a, b) => a.date.getTime() - b.date.getTime())
+          .map((booking) => ({
+            ...booking,
+            // O que o aviso de colisão lê com `include`.
+            ...(include && {
+              guestName: booking.guestName ?? null,
+              guestPhone: booking.guestPhone ?? null,
+              user: null,
+              barber: { name: BARBER_NAMES[booking.barberId] ?? "?" },
+              services: [{ service: { name: "Corte" } }],
+            }),
+          }))
       },
       findUnique: async ({ where }: { where: { id: string } }) => {
         const booking = state.bookings.find((b) => b.id === where.id)
