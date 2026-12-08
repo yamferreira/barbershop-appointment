@@ -146,7 +146,16 @@ const validateForm = (form: FormState) => {
 }
 
 const selectClassName =
-  "border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+  "border-input bg-background h-11 w-full rounded-md border px-3 text-sm"
+
+/**
+ * Dois campos nativos de data ou hora lado a lado. Até 419 px de largura de
+ * tela, uma coluna: o campo nativo tem largura mínima própria e, em duas
+ * colunas estreitas, cortava o ícone ou invadia o vizinho. `items-end` alinha
+ * os campos pela base quando um rótulo quebra linha e o outro não.
+ */
+const fieldPairClassName =
+  "grid grid-cols-1 items-end gap-3 min-[420px]:grid-cols-2"
 
 const TimeBlockSection = ({ timeBlocks, barbers }: TimeBlockSectionProps) => {
   const idPrefix = useId()
@@ -337,8 +346,8 @@ const TimeBlockSection = ({ timeBlocks, barbers }: TimeBlockSectionProps) => {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
+        <div className={fieldPairClassName}>
+          <div className="min-w-0 space-y-1">
             <Label htmlFor={`${idPrefix}-start`}>Início</Label>
             <Input
               id={`${idPrefix}-start`}
@@ -348,7 +357,7 @@ const TimeBlockSection = ({ timeBlocks, barbers }: TimeBlockSectionProps) => {
               onChange={(event) => update({ start: event.target.value })}
             />
           </div>
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <Label htmlFor={`${idPrefix}-end`}>Fim</Label>
             <Input
               id={`${idPrefix}-end`}
@@ -436,9 +445,12 @@ const TimeBlockSection = ({ timeBlocks, barbers }: TimeBlockSectionProps) => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor={`${idPrefix}-from`}>
+            <div className={fieldPairClassName}>
+              <div className="min-w-0 space-y-1">
+                <Label
+                  htmlFor={`${idPrefix}-from`}
+                  className="flex-wrap gap-x-1 gap-y-0.5 leading-tight"
+                >
                   Data inicial{" "}
                   <span className="text-muted-foreground font-normal">
                     (opcional)
@@ -453,8 +465,11 @@ const TimeBlockSection = ({ timeBlocks, barbers }: TimeBlockSectionProps) => {
                   }
                 />
               </div>
-              <div className="space-y-1">
-                <Label htmlFor={`${idPrefix}-until`}>
+              <div className="min-w-0 space-y-1">
+                <Label
+                  htmlFor={`${idPrefix}-until`}
+                  className="flex-wrap gap-x-1 gap-y-0.5 leading-tight"
+                >
                   Data final{" "}
                   <span className="text-muted-foreground font-normal">
                     (opcional)
