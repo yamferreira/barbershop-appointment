@@ -64,7 +64,7 @@ const OPEN_OPTIONS = quarterHours(0, MINUTES_PER_DAY - HOURS_GRANULARITY)
 const CLOSE_OPTIONS = quarterHours(HOURS_GRANULARITY, MINUTES_PER_DAY)
 
 const selectClassName =
-  "border-input bg-background h-9 w-full rounded-md border px-2 text-sm tabular-nums disabled:opacity-50"
+  "border-input bg-background h-11 w-full min-w-0 rounded-md border px-2 text-sm tabular-nums disabled:opacity-50"
 
 interface SegmentedProps<T extends number> {
   label: string
@@ -191,7 +191,7 @@ const BusinessHoursForm = ({ initial }: BusinessHoursFormProps) => {
 
                 {day.isOpen && (
                   <div className="grid grid-cols-2 gap-3">
-                    <label className="space-y-1">
+                    <label className="block min-w-0 space-y-1">
                       <span className="text-muted-foreground text-xs">
                         Abre
                       </span>
@@ -213,7 +213,7 @@ const BusinessHoursForm = ({ initial }: BusinessHoursFormProps) => {
                         ))}
                       </select>
                     </label>
-                    <label className="space-y-1">
+                    <label className="block min-w-0 space-y-1">
                       <span className="text-muted-foreground text-xs">
                         Fecha
                       </span>

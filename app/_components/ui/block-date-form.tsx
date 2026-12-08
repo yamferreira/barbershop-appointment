@@ -97,7 +97,7 @@ const BlockDateForm = ({ barbers }: BlockDateFormProps) => {
             id="block-scope"
             value={scope}
             onChange={(event) => setScope(event.target.value)}
-            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+            className="border-input bg-background h-11 w-full rounded-md border px-3 text-sm"
           >
             <option value={WHOLE_SHOP}>Barbearia inteira</option>
             {barbers.map((barber) => (
