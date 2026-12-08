@@ -8,14 +8,10 @@ import {
   blockDate,
   type ConflictingBooking,
 } from "@/app/admin/bloqueios/actions"
-import {
-  calendarDayFromKey,
-  calendarDayKey,
-  getBarbershopTodayKey,
-} from "@/app/_lib/timezone"
+import { calendarDayKey, getBarbershopTodayKey } from "@/app/_lib/timezone"
+import BookingCalendar from "./booking-calendar"
 import BookingPhone from "./booking-phone"
 import { Button } from "./button"
-import { Calendar } from "./calendar"
 import { Input } from "./input"
 import { Label } from "./label"
 import {
@@ -81,50 +77,18 @@ const BlockDateForm = ({ barbers }: BlockDateFormProps) => {
 
   return (
     <div className="space-y-4">
-      {/* Cartão creme, na mesma paleta dos outros calendários. */}
-      <div className="surface-cream rounded-xl">
-        <Calendar
-          mode="single"
-          locale={ptBR}
-          selected={selectedDay}
-          onSelect={setSelectedDay}
-          disabled={{ before: calendarDayFromKey(getBarbershopTodayKey()) }}
-          className="rounded-xl [&_button]:rounded-full [&_button[data-selected-single=true]:hover]:bg-[var(--brand-gold)]"
-          classNames={{
-            // Ocupa a largura do cartão, como os outros calendários.
-            root: "w-full",
-            // Hoje: círculo musgo com o número dourado.
-            today:
-              "rounded-full bg-[var(--brand-moss)] font-semibold text-[var(--brand-gold)] [&>button]:hover:bg-transparent [&>button]:hover:text-[var(--brand-gold)]",
-            outside: "text-[var(--brand-moss)]/40",
-            disabled:
-              "text-[var(--brand-day-disabled)] line-through decoration-1",
-          }}
-          styles={{
-            head_cell: {
-              width: "100%",
-              textTransform: "capitalize",
-            },
-            cell: {
-              width: "100%",
-            },
-            button: {
-              width: "100%",
-            },
-            nav_button_previous: {
-              width: "32px",
-              height: "32px",
-            },
-            nav_button_next: {
-              width: "32px",
-              height: "32px",
-            },
-            caption: {
-              textTransform: "capitalize",
-            },
-          }}
-        />
-      </div>
+      {/*
+        O mesmo calendário da home: dias de tamanho fixo, que cabem em 360 px
+        e não crescem com a largura da tela. O Calendar do shadcn que ficava
+        aqui tinha dias quadrados com a largura da coluna: no desktop o mês
+        passava de 1000 px de altura, e no Safari a última semana saía do
+        cartão por cima do formulário.
+      */}
+      <BookingCalendar
+        selected={selectedDay}
+        onSelect={setSelectedDay}
+        disabled={(day) => calendarDayKey(day) < getBarbershopTodayKey()}
+      />
 
       {showScope && (
         <div className="space-y-1">

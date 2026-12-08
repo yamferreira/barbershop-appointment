@@ -16,15 +16,8 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  experimental: {
-    serverActions: {
-      // A foto de serviço chega pela server action. O limite padrão é 1 MB e
-      // a foto pode ter até 2 MB depois do redimensionamento; a folga cobre o
-      // multipart e os campos de texto. O limite de verdade (2 MB) é checado
-      // na action.
-      bodySizeLimit: "3mb",
-    },
-  },
+  // Sem `serverActions.bodySizeLimit`: a foto de serviço vai do navegador
+  // direto para a Cloudinary, e as server actions recebem só texto.
 }
 
 export default nextConfig
