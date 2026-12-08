@@ -114,8 +114,9 @@ const RescheduleBookingDialog = ({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
+        {/* Uma coluna até 419 px: data e hora nativas não cabem lado a lado. */}
+        <div className="grid grid-cols-1 items-end gap-3 min-[420px]:grid-cols-2">
+          <div className="min-w-0 space-y-1">
             <Label htmlFor="reschedule-date">Data</Label>
             <Input
               id="reschedule-date"
@@ -124,7 +125,7 @@ const RescheduleBookingDialog = ({
               onChange={(event) => changeDate(event.target.value)}
             />
           </div>
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <Label htmlFor="reschedule-time">Horário</Label>
             <Input
               id="reschedule-time"
