@@ -7,10 +7,18 @@ import {
   useState,
   useTransition,
 } from "react"
+import { unstable_rethrow } from "next/navigation"
 import { toast } from "sonner"
-import { saveService } from "@/app/admin/servicos/actions"
+import {
+  getServiceImageUploadSignature,
+  saveService,
+} from "@/app/admin/servicos/actions"
 import { resizeImageForUpload } from "@/app/_lib/resize-image"
-import { MAX_SERVICE_IMAGE_BYTES } from "@/app/_lib/service-image-file"
+import { SERVICE_IMAGE_ACCEPT } from "@/app/_lib/service-image-file"
+import {
+  prepareServiceImage,
+  uploadServiceImageToCloudinary,
+} from "@/app/_lib/service-image-upload"
 import { Button } from "./button"
 import {
   Dialog,
@@ -55,13 +63,19 @@ const AdminServiceForm = ({
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
   const [isPreparingImage, setIsPreparingImage] = useState(false)
+  const [isUploadingImage, setIsUploadingImage] = useState(false)
+  // Erro da foto, também na tela além do toast: no celular o toast some
+  // rápido e fica atrás do teclado.
+  const [imageError, setImageError] = useState<string | null>(null)
 
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
   const [price, setPrice] = useState("")
   const [duration, setDuration] = useState("")
   const [includedInOthers, setIncludedInOthers] = useState(false)
-  // Foto nova já redimensionada, e a URL local para a pré-visualização.
+  // Foto nova pronta para enviar (reduzida, ou o HEIC original quando o
+  // navegador não lê HEIC), e a URL local para a prévia. O envio para a
+  // Cloudinary só acontece ao salvar: desistir não deixa arquivo solto.
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [removeImage, setRemoveImage] = useState(false)
@@ -80,6 +94,7 @@ const AdminServiceForm = ({
     setNewImage(null)
     setPreviewUrl(null)
     setRemoveImage(false)
+    setImageError(null)
   }
 
   useEffect(() => {
@@ -87,9 +102,18 @@ const AdminServiceForm = ({
     return () => URL.revokeObjectURL(previewUrl)
   }, [previewUrl])
 
+  const busy = isPending || isPreparingImage
+
   const handleOpenChange = (nextOpen: boolean) => {
+    // Fechar no meio do envio perderia a foto já enviada sem gravar.
+    if (!nextOpen && busy) return
     if (nextOpen) resetForm()
     setOpen(nextOpen)
+  }
+
+  const showImageError = (message: string) => {
+    setImageError(message)
+    toast.error(message)
   }
 
   const handleFileChange = async (
@@ -100,18 +124,21 @@ const AdminServiceForm = ({
     event.target.value = ""
     if (!file) return
 
+    setImageError(null)
     setIsPreparingImage(true)
     try {
-      const resized = await resizeImageForUpload(file)
-      if (resized.size > MAX_SERVICE_IMAGE_BYTES) {
-        toast.error("A foto passou de 2 MB mesmo reduzida. Escolha outra.")
+      const prepared = await prepareServiceImage(file, resizeImageForUpload)
+      if (!prepared.ok) {
+        showImageError(prepared.message)
         return
       }
-      setNewImage(resized)
-      setPreviewUrl(URL.createObjectURL(resized))
+      setNewImage(prepared.file)
+      // HEIC que o navegador não lê também não aparece em <img>: sem prévia,
+      // com o nome do arquivo no lugar.
+      setPreviewUrl(
+        prepared.resized ? URL.createObjectURL(prepared.file) : null,
+      )
       setRemoveImage(false)
-    } catch {
-      toast.error("Não foi possível ler essa imagem. Use JPEG, PNG ou WebP.")
     } finally {
       setIsPreparingImage(false)
     }
@@ -121,36 +148,71 @@ const AdminServiceForm = ({
     setNewImage(null)
     setPreviewUrl(null)
     setRemoveImage(true)
+    setImageError(null)
   }
 
   const currentImage =
-    previewUrl ?? (removeImage ? null : (service?.imageUrl ?? null))
+    previewUrl ?? (newImage || removeImage ? null : (service?.imageUrl ?? null))
+  const hasImage = Boolean(currentImage || newImage)
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-
-    const formData = new FormData()
-    if (service) formData.set("id", service.id)
-    formData.set("name", name)
-    formData.set("description", description)
-    formData.set("price", price)
-    formData.set("durationMinutes", duration)
-    formData.set("includedInOthers", String(includedInOthers))
-    formData.set("removeImage", String(removeImage))
-    if (newImage) formData.set("image", newImage)
+    setImageError(null)
 
     startTransition(async () => {
-      const result = await saveService(formData)
-      if (!result.success) {
-        toast.error(result.message)
-        return
+      try {
+        // A foto vai do navegador direto para a Cloudinary; a action recebe
+        // só a URL. Assim a foto não passa pela função da Vercel.
+        let imageUrl: string | undefined
+        if (newImage) {
+          setIsUploadingImage(true)
+          try {
+            const signed = await getServiceImageUploadSignature()
+            if (!signed.success) {
+              showImageError(signed.message)
+              return
+            }
+            const uploaded = await uploadServiceImageToCloudinary(
+              newImage,
+              signed.upload,
+            )
+            if (!uploaded.ok) {
+              showImageError(uploaded.message)
+              return
+            }
+            imageUrl = uploaded.url
+          } finally {
+            setIsUploadingImage(false)
+          }
+        }
+
+        const formData = new FormData()
+        if (service) formData.set("id", service.id)
+        formData.set("name", name)
+        formData.set("description", description)
+        formData.set("price", price)
+        formData.set("durationMinutes", duration)
+        formData.set("includedInOthers", String(includedInOthers))
+        formData.set("removeImage", String(removeImage))
+        if (imageUrl) formData.set("imageUrl", imageUrl)
+
+        const result = await saveService(formData)
+        if (!result.success) {
+          toast.error(result.message)
+          return
+        }
+        toast.success(isEditing ? "Serviço atualizado!" : "Serviço criado!")
+        setOpen(false)
+      } catch (error) {
+        // Redirecionamento (sessão expirada) segue para o Next; o resto
+        // (rede caiu, erro no servidor) vira mensagem, não tela de erro.
+        unstable_rethrow(error)
+        toast.error(
+          "Não foi possível salvar agora. Confira a internet e tente de novo.",
+        )
       }
-      toast.success(isEditing ? "Serviço atualizado!" : "Serviço criado!")
-      setOpen(false)
     })
   }
-
-  const busy = isPending || isPreparingImage
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -181,7 +243,7 @@ const AdminServiceForm = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept={SERVICE_IMAGE_ACCEPT}
                 className="hidden"
                 onChange={handleFileChange}
                 disabled={!uploadsEnabled || busy}
@@ -194,12 +256,17 @@ const AdminServiceForm = ({
                 onClick={() => fileInputRef.current?.click()}
               >
                 {isPreparingImage
-                  ? "Preparando foto..."
-                  : currentImage
+                  ? "Preparando foto…"
+                  : hasImage
                     ? "Trocar foto"
                     : "Escolher foto"}
               </Button>
-              {currentImage && (
+              {newImage && !previewUrl && (
+                <p className="text-muted-foreground max-w-48 text-xs break-all">
+                  {newImage.name}: a prévia aparece depois de salvar.
+                </p>
+              )}
+              {hasImage && (
                 <Button
                   type="button"
                   size="sm"
@@ -214,6 +281,11 @@ const AdminServiceForm = ({
               {!uploadsEnabled && (
                 <p className="text-muted-foreground text-xs">
                   Envio de fotos indisponível no momento.
+                </p>
+              )}
+              {imageError && (
+                <p role="alert" className="text-destructive text-xs">
+                  {imageError}
                 </p>
               )}
             </div>
@@ -299,12 +371,16 @@ const AdminServiceForm = ({
 
           <DialogFooter className="grid grid-cols-2 gap-3">
             <DialogClose asChild>
-              <Button type="button" variant="secondary" disabled={isPending}>
+              <Button type="button" variant="secondary" disabled={busy}>
                 Voltar
               </Button>
             </DialogClose>
             <Button type="submit" disabled={busy}>
-              {isPending ? "Salvando..." : "Salvar"}
+              {isUploadingImage
+                ? "Enviando foto…"
+                : isPending
+                  ? "Salvando…"
+                  : "Salvar"}
             </Button>
           </DialogFooter>
         </form>

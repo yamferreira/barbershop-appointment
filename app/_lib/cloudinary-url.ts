@@ -59,3 +59,42 @@ export const getCloudinaryPublicId = (url: string, cloudName: string) => {
   const match = rest.match(/^(?:v\d+\/)?(.+?)\.[a-z0-9]+$/i)
   return match ? match[1] : null
 }
+
+/**
+ * Confere a URL que o navegador devolve depois do envio direto: https, da
+ * conta `cloudName`, sem transformação nem parâmetros, com a foto dentro de
+ * `folder` e numa das extensões aceitas. É o que o upload assinado devolve em
+ * `secure_url`; qualquer outra coisa é recusada antes de gravar.
+ */
+export const isServiceImageUploadUrl = (
+  url: string,
+  cloudName: string,
+  folder: string,
+  formats: readonly string[],
+) => {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== "https:" || parsed.search || parsed.hash) {
+    return false
+  }
+
+  const prefix = `/${cloudName}${UPLOAD_SEGMENT}`
+  if (parsed.host !== CLOUDINARY_HOST || !parsed.pathname.startsWith(prefix)) {
+    return false
+  }
+
+  const match = parsed.pathname
+    .slice(prefix.length)
+    .match(/^v\d+\/([a-z0-9_\-/]+)\.([a-z0-9]+)$/i)
+  if (!match) return false
+  const [, publicId, extension] = match
+  return (
+    publicId.startsWith(`${folder}/`) &&
+    !publicId.includes("..") &&
+    formats.includes(extension.toLowerCase())
+  )
+}

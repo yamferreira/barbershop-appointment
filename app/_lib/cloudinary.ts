@@ -1,7 +1,15 @@
 import "server-only"
 
-import { v2 as cloudinary, type UploadApiResponse } from "cloudinary"
-import { getCloudinaryPublicId } from "./cloudinary-url"
+import { v2 as cloudinary } from "cloudinary"
+import {
+  getCloudinaryPublicId,
+  isServiceImageUploadUrl,
+} from "./cloudinary-url"
+import {
+  SERVICE_IMAGE_FORMATS,
+  SERVICE_IMAGE_STORED_MAX_SIDE,
+} from "./service-image-file"
+import type { SignedServiceImageUpload } from "./service-image-upload"
 
 /** Pasta das fotos de serviço na conta. Só o que está aqui é apagado. */
 export const SERVICE_IMAGE_FOLDER = "barbearia/servicos"
@@ -34,34 +42,56 @@ const configure = () => {
 }
 
 /**
- * Envia a foto (já validada pelo chamador) e devolve a URL https original,
- * sem transformação; a entrega otimizada é montada na exibição.
+ * Assina um envio direto do navegador para a Cloudinary. Os parâmetros
+ * assinados não podem ser trocados pelo navegador (a Cloudinary recusa a
+ * assinatura), então são eles que limitam o envio:
+ * - `folder`: só a pasta das fotos de serviço;
+ * - `allowed_formats`: JPEG, PNG, WebP e HEIC/HEIF (a Cloudinary converte na
+ *   entrega, com `f_auto`);
+ * - `transformation`: transformação de entrada que reduz o lado maior para
+ *   1600 px antes de guardar, inclusive o HEIC enviado inteiro.
+ * O tamanho em bytes fica no limite de arquivo da conta (a API de upload não
+ * tem limite por envio) e na checagem do navegador.
+ *
+ * Vale por 1 hora (regra da Cloudinary para `timestamp`). Devolve null sem
+ * credenciais. Só a chave pública (`api_key`) vai junto; o secret, nunca.
  */
-export const uploadServiceImage = async (bytes: Buffer): Promise<string> => {
-  if (!configure()) {
-    throw new Error("Cloudinary não configurada")
+export const signServiceImageUpload = (): SignedServiceImageUpload | null => {
+  const config = getConfig()
+  if (!config) return null
+
+  const params = {
+    timestamp: Math.round(Date.now() / 1000),
+    folder: SERVICE_IMAGE_FOLDER,
+    allowed_formats: SERVICE_IMAGE_FORMATS.join(","),
+    transformation: `c_limit,w_${SERVICE_IMAGE_STORED_MAX_SIDE},h_${SERVICE_IMAGE_STORED_MAX_SIDE}`,
   }
+  const signature = cloudinary.utils.api_sign_request(params, config.apiSecret)
 
-  const result = await new Promise<UploadApiResponse>((resolve, reject) => {
-    cloudinary.uploader
-      .upload_stream(
-        {
-          folder: SERVICE_IMAGE_FOLDER,
-          resource_type: "image",
-          // Segunda barreira, do lado da Cloudinary, além da checagem de
-          // assinatura feita antes do envio.
-          allowed_formats: ["jpg", "png", "webp"],
-        },
-        (error, response) => {
-          if (error || !response)
-            reject(error ?? new Error("Upload sem resposta"))
-          else resolve(response)
-        },
-      )
-      .end(bytes)
-  })
+  return {
+    cloudName: config.cloudName,
+    apiKey: config.apiKey,
+    timestamp: params.timestamp,
+    signature,
+    folder: params.folder,
+    allowedFormats: params.allowed_formats,
+    transformation: params.transformation,
+  }
+}
 
-  return result.secure_url
+/**
+ * A URL veio de um envio assinado desta conta, para a pasta de serviços e
+ * num formato aceito. Sem credenciais, nenhuma URL passa.
+ */
+export const isOwnServiceImageUrl = (url: string) => {
+  const config = getConfig()
+  if (!config) return false
+  return isServiceImageUploadUrl(
+    url,
+    config.cloudName,
+    SERVICE_IMAGE_FOLDER,
+    SERVICE_IMAGE_FORMATS,
+  )
 }
 
 /**

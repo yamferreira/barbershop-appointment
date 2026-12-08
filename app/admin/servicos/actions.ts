@@ -6,14 +6,12 @@ import { Prisma } from "@/app/generated/prisma"
 import { requireBarbeiro } from "@/app/_lib/auth"
 import {
   deleteServiceImage,
-  isCloudinaryConfigured,
-  uploadServiceImage,
+  isOwnServiceImageUrl,
+  signServiceImageUpload,
 } from "@/app/_lib/cloudinary"
 import { db } from "@/app/_lib/prisma"
-import {
-  detectImageType,
-  MAX_SERVICE_IMAGE_BYTES,
-} from "@/app/_lib/service-image-file"
+import { SERVICE_IMAGE_MESSAGES } from "@/app/_lib/service-image-file"
+import type { SignedServiceImageUpload } from "@/app/_lib/service-image-upload"
 
 type ActionResult = { success: true } | { success: false; message: string }
 
@@ -91,54 +89,59 @@ const readText = (formData: FormData, key: string) => {
 }
 
 /**
- * Valida e envia a foto. Devolve a URL nova, uma mensagem de erro, ou
- * `undefined` quando nenhum arquivo veio.
+ * Apaga uma foto recém-enviada que não vai ser gravada. Só se for da nossa
+ * pasta e nenhum serviço a usar: uma URL reenviada que já é a foto de um
+ * serviço fica onde está.
  */
-const handleImageUpload = async (
-  formData: FormData,
-): Promise<{ url?: string; error?: string }> => {
-  const image = formData.get("image")
-  if (!(image instanceof File) || image.size === 0) return {}
-
-  if (!isCloudinaryConfigured()) {
-    return {
-      error:
-        "O envio de fotos não está configurado no servidor. Salve sem foto por enquanto.",
-    }
-  }
-  if (image.size > MAX_SERVICE_IMAGE_BYTES) {
-    return { error: "A foto passou de 2 MB. Escolha outra." }
-  }
-
-  const bytes = Buffer.from(await image.arrayBuffer())
-  if (bytes.length > MAX_SERVICE_IMAGE_BYTES) {
-    return { error: "A foto passou de 2 MB. Escolha outra." }
-  }
-  if (!detectImageType(bytes)) {
-    return { error: "Formato não aceito. Envie uma foto JPEG, PNG ou WebP." }
-  }
-
-  try {
-    return { url: await uploadServiceImage(bytes) }
-  } catch (error) {
-    console.error("Falha no upload da foto do serviço", error)
-    return { error: "Não foi possível enviar a foto agora. Tente de novo." }
-  }
+const discardUpload = async (url: string | undefined) => {
+  if (!url || !isOwnServiceImageUrl(url)) return
+  const inUse = await db.barbershopService.count({ where: { imageUrl: url } })
+  if (inUse === 0) await deleteServiceImage(url)
 }
 
 /**
- * Cria (sem `id`) ou edita (com `id`) um serviço. A foto, quando vem, já foi
- * redimensionada no navegador; aqui ela é conferida de novo, porque é o
- * servidor que decide.
+ * Assinatura para o navegador enviar a foto direto para a Cloudinary, sem a
+ * foto passar por aqui (a função da Vercel aceita até ~4,5 MB por requisição,
+ * e foto de celular passa disso). Pasta, formatos e redução de tamanho vão
+ * assinados; o API secret fica no servidor.
+ */
+export const getServiceImageUploadSignature = async (): Promise<
+  | { success: true; upload: SignedServiceImageUpload }
+  | { success: false; message: string }
+> => {
+  await requireBarbeiro()
+
+  const upload = signServiceImageUpload()
+  if (!upload) {
+    return { success: false, message: SERVICE_IMAGE_MESSAGES.notConfigured }
+  }
+  return { success: true, upload }
+}
+
+/**
+ * Cria (sem `id`) ou edita (com `id`) um serviço. A foto nova, quando vem, já
+ * foi enviada pelo navegador direto para a Cloudinary com a assinatura de
+ * `getServiceImageUploadSignature`; aqui chega só a URL (`imageUrl`), que é
+ * conferida antes de gravar.
  *
- * Ordem: valida os campos, confere que o serviço existe, envia a foto e só
- * então grava. Se a gravação falhar, a foto recém-enviada é apagada; se der
- * certo e a foto mudou, a antiga é apagada (só se for da nossa Cloudinary).
+ * Toda saída sem gravar apaga a foto recém-enviada (só se for da nossa pasta),
+ * para não deixar arquivo solto na Cloudinary. Se gravar e a foto mudou, a
+ * antiga é apagada.
  */
 export const saveService = async (
   formData: FormData,
 ): Promise<ActionResult> => {
   await requireBarbeiro()
+
+  // URL que não é de um envio nosso não é gravada nem apagada: não é nossa.
+  const uploadedUrl = readText(formData, "imageUrl") || undefined
+  if (uploadedUrl !== undefined && !isOwnServiceImageUrl(uploadedUrl)) {
+    return { success: false, message: SERVICE_IMAGE_MESSAGES.invalidUrl }
+  }
+  const fail = async (message: string): Promise<ActionResult> => {
+    await discardUpload(uploadedUrl)
+    return { success: false, message }
+  }
 
   const parsed = serviceSchema.safeParse({
     id: readText(formData, "id") || undefined,
@@ -150,7 +153,7 @@ export const saveService = async (
     removeImage: readText(formData, "removeImage") === "true",
   })
   if (!parsed.success) {
-    return { success: false, message: parsed.error.issues[0].message }
+    return fail(parsed.error.issues[0].message)
   }
   const { id, removeImage, ...fields } = parsed.data
 
@@ -161,7 +164,7 @@ export const saveService = async (
       })
     : null
   if (id && !existing) {
-    return { success: false, message: NOT_FOUND }
+    return fail(NOT_FOUND)
   }
 
   // Serviço novo vai para a barbearia (o app tem uma só, como na home).
@@ -169,19 +172,14 @@ export const saveService = async (
   if (!id) {
     const barbershop = await db.barbershop.findFirst({ select: { id: true } })
     if (!barbershop) {
-      return { success: false, message: "Nenhuma barbearia cadastrada." }
+      return fail("Nenhuma barbearia cadastrada.")
     }
     barbershopId = barbershop.id
   }
 
-  const upload = await handleImageUpload(formData)
-  if (upload.error) {
-    return { success: false, message: upload.error }
-  }
-
   // `undefined` = foto não mexida; `null` = removida; string = nova.
   const nextImageUrl =
-    upload.url !== undefined ? upload.url : removeImage ? null : undefined
+    uploadedUrl !== undefined ? uploadedUrl : removeImage ? null : undefined
 
   try {
     if (id) {
@@ -211,10 +209,10 @@ export const saveService = async (
       })
     }
   } catch (error) {
-    await deleteServiceImage(upload.url)
     if (isKnownError(error, "P2025")) {
-      return { success: false, message: NOT_FOUND }
+      return fail(NOT_FOUND)
     }
+    await discardUpload(uploadedUrl)
     throw error
   }
 
