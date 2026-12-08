@@ -88,6 +88,7 @@ model Barber {
   updatedAt     DateTime      @updatedAt
   bookings      Booking[]
   blockedDates  BlockedDate[]
+  timeBlocks    TimeBlock[]
 }
 
 model Barbershop {
@@ -217,6 +218,45 @@ model BlockedDate {
   createdAt DateTime @default(now())
 
   @@index([date])
+}
+
+/// Bloqueio de uma faixa de horário dentro do dia (almoço, por exemplo).
+///
+/// `barberId` segue o `BlockedDate`: nulo vale para a barbearia inteira,
+/// preenchido só para aquele barbeiro.
+///
+/// `startMinute` e `endMinute` são minutos desde a meia-noite de São Paulo,
+/// como em `BusinessHours`; o fim é exclusivo (12:00–13:00 deixa livre um
+/// agendamento que começa às 13:00).
+///
+/// Dois tipos, e sempre exatamente um:
+/// - avulso: `date` preenchida e `weekdays` vazio, vale só naquele dia;
+/// - repetido: `date` nula e `weekdays` com os dias da semana (0 = domingo),
+///   toda semana, entre `validFrom` e `validUntil` (inclusive, ambos
+///   opcionais).
+///
+/// `name` é texto livre do barbeiro e nunca sai para o cliente: a tela de
+/// agendamento recebe só os minutos e os dias (`getScheduleConfig`).
+///
+/// Os CHECKs (faixa de minutos, múltiplos de 5, dias de 0 a 6, um tipo só,
+/// validade em ordem) estão no SQL da migração `time_block`: o Prisma não os
+/// expressa.
+model TimeBlock {
+  id          String    @id @default(uuid())
+  name        String
+  startMinute Int
+  endMinute   Int
+  date        DateTime? @db.Date
+  weekdays    Int[]     @default([])
+  validFrom   DateTime? @db.Date
+  validUntil  DateTime? @db.Date
+  active      Boolean   @default(true)
+  barberId    String?
+  barber      Barber?   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([barberId])
 }
 
 /// Horário de funcionamento por dia da semana (0 = domingo, 6 = sábado), em

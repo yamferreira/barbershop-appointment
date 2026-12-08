@@ -14,7 +14,8 @@
  *   títulos das telas do admin que só aparecem com a página renderizada;
  * - com acesso ao banco (DATABASE_URL do .env), também os valores reais: todo
  *   `calendarToken`, todo telefone e nome de cliente dos agendamentos e todo
- *   nome e e-mail de usuário. O banco é só LIDO (SELECT), e nenhum valor é
+ *   nome e e-mail de usuário, os motivos de bloqueio de dia e os nomes de
+ *   bloqueio de horário. O banco é só LIDO (SELECT), e nenhum valor é
  *   impresso: o relatório diz só a categoria e quantas ocorrências.
  *
  * `--sem-banco` pula a parte do banco e fica só com os padrões genéricos.
@@ -49,6 +50,7 @@ const ADMIN_TITLES = [
   "Agendamentos de hoje",
   "Agendamentos",
   "Bloquear dias",
+  "Bloqueios",
   "Calendário",
   "Horário de funcionamento",
   "Serviços",
@@ -111,7 +113,7 @@ const SAO_PAULO_DAY = new Intl.DateTimeFormat("en-CA", {
 const loadDbDetectors = async () => {
   const db = new PrismaClient()
   try {
-    const [barbers, bookings, users, blocks] = await Promise.all([
+    const [barbers, bookings, users, blocks, timeBlocks] = await Promise.all([
       db.barber.findMany({ select: { calendarToken: true } }),
       db.booking.findMany({
         select: { guestName: true, guestPhone: true, date: true },
@@ -122,10 +124,19 @@ const loadDbDetectors = async () => {
         where: { NOT: { reason: { startsWith: "Feriado" } } },
         select: { reason: true },
       }),
+      // Nome do bloqueio de horário, texto livre do barbeiro. Antes da
+      // migração `time_block` a tabela não existe: segue sem esses nomes.
+      db.timeBlock.findMany({ select: { name: true } }).catch((error) => {
+        if (error?.code === "P2021") return []
+        throw error
+      }),
     ])
     const reasons = blocks
       .map((block) => block.reason?.trim() ?? "")
       .filter((reason) => reason.length >= 4)
+    const timeBlockNames = timeBlocks
+      .map((block) => block.name.trim())
+      .filter((name) => name.length >= 4)
 
     const phones = bookings
       .map((booking) => booking.guestPhone?.replace(/\D/g, "") ?? "")
@@ -160,13 +171,14 @@ const loadDbDetectors = async () => {
       literalDetector("nome de usuário", userNames),
       literalDetector("e-mail de usuário", emails),
       literalDetector("motivo de bloqueio", reasons),
+      literalDetector("nome de bloqueio de horário", timeBlockNames),
     ]
 
     console.log(
       `Banco (só leitura): ${barbers.length} token(s), ${new Set(phones).size} telefone(s), ` +
         `${new Set(guestNames).size} nome(s) de cliente, ${new Set(userNames).size} nome(s) e ` +
-        `${new Set(emails).size} e-mail(s) de usuário e ${new Set(reasons).size} motivo(s) de ` +
-        "bloqueio para procurar.",
+        `${new Set(emails).size} e-mail(s) de usuário, ${new Set(reasons).size} motivo(s) de ` +
+        `bloqueio e ${new Set(timeBlockNames).size} nome(s) de bloqueio de horário para procurar.`,
     )
     return { detectors, upcomingDays }
   } finally {

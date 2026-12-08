@@ -1,3 +1,4 @@
+import type { PublicTimeBlock } from "./time-blocks"
 import { formatInBarbershopTz, getBarbershopDayKey } from "./timezone"
 
 /**
@@ -52,6 +53,11 @@ export interface OfferSettings {
 export interface PublicSchedule {
   weeklyHours: DayHours[]
   settings: OfferSettings
+  /**
+   * Bloqueios de horário ativos, ainda por vir: só minutos, dias e barbeiro,
+   * sem o nome. Quem monta a oferta resolve o dia com `getBlockedIntervals`.
+   */
+  timeBlocks: PublicTimeBlock[]
 }
 
 /** Intervalo ocupado [start, end), em minutos do dia. */
@@ -270,7 +276,7 @@ export const getOfferedStarts = ({
   shortestServiceMinutes: number
   /** Do barbeiro, no dia. */
   bookings: readonly MinuteInterval[]
-  /** Faixas bloqueadas no dia. Por enquanto sempre vazia. */
+  /** Faixas bloqueadas no dia (`getBlockedIntervals`), para o barbeiro. */
   blocks: readonly MinuteInterval[]
   /** "Agora" mais a antecedência, quando o dia é hoje. */
   notBeforeMinute?: number | null
