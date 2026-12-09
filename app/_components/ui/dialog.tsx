@@ -113,7 +113,13 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      // O padding tira o texto de baixo da área de toque do X (22 px para
+      // dentro do conteúdo): dos dois lados no celular, onde o título é
+      // centralizado, e só à direita a partir de `sm`, alinhado à esquerda.
+      className={cn(
+        "px-6 text-lg leading-none font-semibold text-balance sm:pr-6 sm:pl-0",
+        className,
+      )}
       {...props}
     />
   )
