@@ -38,12 +38,39 @@ type SectionState =
   | { phase: "loading"; placeholders: number }
   | { phase: "ready"; bookings: GuestBookingSummary[] }
 
-/** Altura do card real: o esqueleto ocupa o mesmo espaço, sem pulo. */
-const BookingCardSkeleton = () => (
+/** Ações do card: "Ver detalhes" e "Cancelar", empilhados. */
+const actionsClassName = "mt-1 flex w-full max-w-44 flex-col gap-2"
+
+/**
+ * O próprio card, com o texto transparente e as ações como blocos: a altura é
+ * a do card real, então a lista entra no lugar sem empurrar a página.
+ */
+const BookingCardSkeleton = ({
+  barbershopName,
+  showBarber,
+}: {
+  barbershopName?: string
+  showBarber: boolean
+}) => (
   <div
     aria-hidden="true"
-    className="bg-card h-[188px] animate-pulse rounded-xl border"
-  />
+    className="pointer-events-none animate-pulse select-none [&_*]:!text-transparent"
+  >
+    <BookingCard
+      serviceNames="Carregando"
+      date={new Date()}
+      durationMinutes={30}
+      isConfirmed
+      barbershopName={barbershopName}
+      barberName={showBarber ? "Barbeiro" : undefined}
+      actions={
+        <div className={actionsClassName}>
+          <div className="bg-muted/40 h-11 rounded-md" />
+          <div className="bg-muted/40 h-11 rounded-md" />
+        </div>
+      }
+    />
+  </div>
 )
 
 /**
@@ -149,7 +176,11 @@ const GuestBookingsSection = ({
       <div className="space-y-3" aria-busy={state.phase === "loading"}>
         {state.phase === "loading"
           ? Array.from({ length: state.placeholders }, (_, index) => (
-              <BookingCardSkeleton key={index} />
+              <BookingCardSkeleton
+                key={index}
+                barbershopName={barbershopName}
+                showBarber={showBarber}
+              />
             ))
           : state.bookings.map((booking) => (
               <BookingCard
@@ -161,7 +192,7 @@ const GuestBookingsSection = ({
                 barbershopName={barbershopName}
                 barberName={showBarber ? booking.barberName : undefined}
                 actions={
-                  <div className="mt-1 flex w-full max-w-44 flex-col gap-2">
+                  <div className={actionsClassName}>
                     <Button asChild variant="outline" className="h-11 w-full">
                       <Link
                         href={bookingLinkPath(booking.token)}
