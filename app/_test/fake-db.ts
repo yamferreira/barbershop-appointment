@@ -17,6 +17,7 @@ export interface FakeBooking {
   status: "CONFIRMADO" | "CONCLUIDO" | "CANCELADO"
   guestName?: string
   guestPhone?: string
+  userId?: string
 }
 
 export interface FakeTimeBlock {
@@ -43,10 +44,33 @@ interface BookingWhere {
   date?: DateRange
   status?: string | { not?: string }
   id?: { not?: string }
+  OR?: { guestPhone?: string; userId?: string }[]
+}
+
+export interface FakeBlockedDate {
+  id: string
+  /** Meia-noite UTC do dia, como a coluna `@db.Date` chega do Prisma. */
+  date: Date
+  barberId: string | null
+  reason: string | null
+}
+
+/**
+ * Contagem de idas ao banco, dentro e fora da transação. Uma "rodada" é um
+ * grupo de chamadas que começam juntas (Promise.all); chamadas em sequência
+ * abrem rodadas novas. Cada chamada espera um tick, como uma ida de verdade.
+ */
+export const metrics = {
+  calls: [] as string[],
+  rounds: 0,
+  roundsInTx: 0,
+  transactions: 0,
+  active: 0,
 }
 
 export const state = {
   bookings: [] as FakeBooking[],
+  blockedDates: [] as FakeBlockedDate[],
   timeBlocks: [] as FakeTimeBlock[],
   /** Bloqueios que só a transação enxerga (criados "no meio do caminho"). */
   timeBlocksOnlyInTx: [] as FakeTimeBlock[],
@@ -69,6 +93,12 @@ export const state = {
 
 export const resetFakeDb = () => {
   state.bookings = []
+  state.blockedDates = []
+  metrics.calls = []
+  metrics.rounds = 0
+  metrics.roundsInTx = 0
+  metrics.transactions = 0
+  metrics.active = 0
   state.timeBlocks = []
   state.timeBlocksOnlyInTx = []
   state.log = []
@@ -87,7 +117,14 @@ const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
   (where.date?.gte === undefined || booking.date >= where.date.gte) &&
   (where.date?.lt === undefined || booking.date < where.date.lt) &&
   matchesStatus(booking.status, where.status) &&
-  (where.id?.not === undefined || booking.id !== where.id.not)
+  (where.id?.not === undefined || booking.id !== where.id.not) &&
+  (where.OR === undefined ||
+    where.OR.some(
+      (condition) =>
+        (condition.guestPhone !== undefined &&
+          booking.guestPhone === condition.guestPhone) ||
+        (condition.userId !== undefined && booking.userId === condition.userId),
+    ))
 
 const BARBER_NAMES: Record<string, string> = { luiz: "Luiz", th: "TH" }
 
@@ -114,7 +151,18 @@ const makeClient = (inTx: boolean) => {
           : null,
     },
     blockedDate: {
-      findMany: async () => [],
+      findMany: async ({
+        where,
+      }: {
+        where?: { date?: Date; OR?: { barberId: string | null }[] }
+      } = {}) =>
+        state.blockedDates.filter(
+          (blocked) =>
+            (where?.date === undefined ||
+              blocked.date.getTime() === where.date.getTime()) &&
+            (where?.OR === undefined ||
+              where.OR.some((c) => c.barberId === blocked.barberId)),
+        ),
     },
     barbershop: {
       findFirst: async () => ({ phone: [] }),
@@ -177,13 +225,18 @@ const makeClient = (inTx: boolean) => {
       findMany: async ({
         where,
         include,
-      }: { where?: BookingWhere; include?: object } = {}) => {
+        select,
+      }: {
+        where?: BookingWhere
+        include?: object
+        select?: Record<string, unknown>
+      } = {}) => {
         log("booking.findMany")
         return state.bookings
           .filter((booking) => matchesBooking(booking, where))
           .sort((a, b) => a.date.getTime() - b.date.getTime())
           .map((booking) => ({
-            ...booking,
+            ...(select ? pick(booking, select) : booking),
             // O que o aviso de colisão lê com `include`.
             ...(include && {
               guestName: booking.guestName ?? null,
@@ -198,7 +251,9 @@ const makeClient = (inTx: boolean) => {
         const booking = state.bookings.find((b) => b.id === where.id)
         return booking ? { ...booking } : null
       },
-      count: async () => 0,
+      count: async ({ where }: { where?: BookingWhere } = {}) =>
+        state.bookings.filter((booking) => matchesBooking(booking, where))
+          .length,
       create: async ({
         data,
       }: {
@@ -211,6 +266,9 @@ const makeClient = (inTx: boolean) => {
           barberId: data.barberId,
           date: data.date,
           durationMinutes: data.durationMinutes,
+          guestName: data.guestName,
+          guestPhone: data.guestPhone,
+          userId: data.userId,
         }
         state.bookings.push(booking)
         return booking
@@ -237,10 +295,57 @@ const makeClient = (inTx: boolean) => {
   }
 }
 
-const tx = makeClient(true)
+/** Envolve cada método de modelo para contar idas e rodadas. */
+const withMetrics = <T extends Record<string, unknown>>(
+  client: T,
+  inTx: boolean,
+): T => {
+  const wrapped: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(client)) {
+    if (typeof value === "function") {
+      wrapped[key] = counted(key, inTx, value as Fn)
+    } else if (value && typeof value === "object") {
+      wrapped[key] = Object.fromEntries(
+        Object.entries(value).map(([method, fn]) => [
+          method,
+          typeof fn === "function"
+            ? counted(`${key}.${method}`, inTx, fn as Fn)
+            : fn,
+        ]),
+      )
+    } else {
+      wrapped[key] = value
+    }
+  }
+  return wrapped as T
+}
+
+type Fn = (...args: unknown[]) => Promise<unknown>
+
+const counted =
+  (name: string, inTx: boolean, fn: Fn): Fn =>
+  async (...args) => {
+    if (metrics.active === 0) {
+      if (inTx) metrics.roundsInTx += 1
+      else metrics.rounds += 1
+    }
+    metrics.active += 1
+    metrics.calls.push(inTx ? `tx:${name}` : name)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      return await fn(...args)
+    } finally {
+      metrics.active -= 1
+    }
+  }
+
+const tx = withMetrics(makeClient(true), true)
 
 export const fakeDb = {
-  ...makeClient(false),
-  $transaction: async <T>(callback: (client: typeof tx) => Promise<T>) =>
-    callback(tx),
+  ...withMetrics(makeClient(false), false),
+  $transaction: async <T>(callback: (client: typeof tx) => Promise<T>) => {
+    // BEGIN e COMMIT; as idas de dentro são contadas pelo `tx`.
+    metrics.transactions += 1
+    return callback(tx)
+  },
 }

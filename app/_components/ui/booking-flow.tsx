@@ -1,12 +1,6 @@
 "use client"
 
-import type {
-  Barber,
-  Barbershop,
-  BarbershopService,
-  BlockedDate,
-  Booking,
-} from "../../generated/prisma"
+import type { Barbershop, BarbershopService } from "../../generated/prisma"
 import { CheckIcon } from "lucide-react"
 import ServiceImage from "./service-image"
 import { Button } from "./button"
@@ -15,28 +9,34 @@ import BookingCalendar from "./booking-calendar"
 import { Input } from "./input"
 import { Label } from "./label"
 import { ptBR } from "date-fns/locale"
-import { useEffect, useMemo, useState } from "react"
-import { format } from "date-fns"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { endOfMonth, format } from "date-fns"
 import { useSession } from "next-auth/react"
 import { createBooking } from "@/app/_actions/create-booking"
-import { dateOnlyToDayKey } from "@/app/_lib/date-only"
 import { isValidPhone, maskPhone, normalizePhone } from "@/app/_lib/phone"
 import { getBlockedDates } from "@/app/_actions/get-blocked-dates"
-import { getBookings } from "@/app/_actions/get-bookings"
+import { getOccupancy } from "@/app/_actions/get-occupancy"
 import { formatDuration } from "@/app/_lib/schedule"
 import {
   calculateBookingTotals,
   getGroupingThresholdMinutes,
 } from "@/app/_lib/booking-totals"
+import { getDayHours, type PublicSchedule } from "@/app/_lib/schedule-engine"
 import {
-  getDayHours,
-  getNotBeforeMinute,
-  getOfferedStarts,
-  minutesToTime,
-  type PublicSchedule,
-  toDayIntervals,
-} from "@/app/_lib/schedule-engine"
-import { getBlockedIntervals } from "@/app/_lib/time-blocks"
+  type BarberOption,
+  computeDayOffer,
+  type DayBlock,
+  isDayBlockedFor,
+  singleFlight,
+} from "@/app/_lib/booking-offer"
+import {
+  coversDay,
+  createLatestRequestGuard,
+  findWindowForDay,
+  type OccupancyRange,
+  type OccupancyWindow,
+  windowForDay,
+} from "@/app/_lib/occupancy"
 import {
   barbershopDateTime,
   calendarDayKey,
@@ -49,14 +49,8 @@ type ServiceWithNumberPrice = Omit<BarbershopService, "price"> & {
   price: number
 }
 
-/** O que `getBookings` entrega: só o intervalo ocupado, sem dados do cliente. */
-type DayBooking = Pick<Booking, "barberId" | "date" | "durationMinutes">
-
-/** O que `getBlockedDates` entrega: só o dia e o barbeiro, sem o motivo. */
-type DayBlock = Pick<BlockedDate, "date" | "barberId">
-
-/** O que `getActiveBarbers` entrega: nunca o `calendarToken`. */
-type BarberOption = Pick<Barber, "id" | "name">
+/** Janelas de ocupação guardadas no navegador (as mais recentes). */
+const MAX_CACHED_WINDOWS = 3
 
 /** Horário escolhido: o barbeiro vem junto, porque cada seção tem o seu. */
 interface SelectedSlot {
@@ -116,8 +110,24 @@ const BookingFlow = ({
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | undefined>(
     undefined,
   )
-  const [dayBookings, setDayBookings] = useState<DayBooking[]>([])
-  const [blockedDates, setBlockedDates] = useState<DayBlock[]>([])
+  // Ocupação por janela de dias, carregada de uma vez: tocar num dia só
+  // filtra o que já está aqui. `null` em `blockedDates` = ainda carregando.
+  const [windows, setWindows] = useState<OccupancyWindow[]>([])
+  const [pendingRange, setPendingRange] = useState<OccupancyRange | null>(null)
+  // Espelho síncrono de `pendingRange`: dois efeitos do mesmo commit não
+  // pedem a mesma janela duas vezes.
+  const pendingRangeRef = useRef<OccupancyRange | null>(null)
+  const [blockedDates, setBlockedDates] = useState<DayBlock[] | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  // Só a resposta do último pedido de ocupação é aplicada.
+  const requestGuard = useRef(createLatestRequestGuard()).current
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  // Trava síncrona do Confirmar: o segundo clique (ou Enter, ou toque
+  // repetido) antes de a tela re-renderizar não dispara outro envio.
+  const runConfirm = useMemo(
+    () => singleFlight((submit: () => Promise<void>) => submit()),
+    [],
+  )
   const [guestName, setGuestName] = useState("")
   // Guardado já com máscara, que é o que o campo mostra. A validação e o envio
   // usam os dígitos.
@@ -150,9 +160,15 @@ const BookingFlow = ({
   // lista que chega aqui já é só a dos ativos.
   const shortestServiceMinutes = getGroupingThresholdMinutes(services)
 
-  useEffect(() => {
-    getBlockedDates().then(setBlockedDates)
+  const loadBlockedDates = useCallback(() => {
+    getBlockedDates()
+      .then(setBlockedDates)
+      .catch(() => setLoadError(true))
   }, [])
+
+  useEffect(() => {
+    loadBlockedDates()
+  }, [loadBlockedDates])
 
   // Os dias do calendário são datas de parede (ano/mês/dia). O que viaja para
   // o servidor é a chave "yyyy-MM-dd", e os instantes saem de
@@ -160,89 +176,138 @@ const BookingFlow = ({
   // outro fuso vê e marca os horários de São Paulo.
   const selectedDayKey = selectedDay ? calendarDayKey(selectedDay) : undefined
 
-  useEffect(() => {
-    if (!selectedDayKey) return
-    getBookings({ day: selectedDayKey }).then(setDayBookings)
-  }, [selectedDayKey])
+  /**
+   * Pede a ocupação de uma janela. Uma resposta que chega depois de outro
+   * pedido (cliques rápidos entre meses) é descartada pela guarda.
+   */
+  const loadWindow = useCallback(
+    (range: OccupancyRange) => {
+      const requestId = requestGuard.next()
+      pendingRangeRef.current = range
+      setPendingRange(range)
+      setLoadError(false)
+      getOccupancy(range)
+        .then((loaded) => {
+          if (!requestGuard.isLatest(requestId)) return
+          pendingRangeRef.current = null
+          setPendingRange(null)
+          if (!loaded) {
+            setLoadError(true)
+            return
+          }
+          setWindows((current) =>
+            [
+              loaded,
+              ...current.filter(
+                (window) =>
+                  window.from !== loaded.from || window.to !== loaded.to,
+              ),
+            ].slice(0, MAX_CACHED_WINDOWS),
+          )
+        })
+        .catch(() => {
+          if (!requestGuard.isLatest(requestId)) return
+          pendingRangeRef.current = null
+          setPendingRange(null)
+          setLoadError(true)
+        })
+    },
+    [requestGuard],
+  )
 
-  // Bloqueio sem barbeiro vale para a barbearia inteira; com barbeiro, só para
-  // ele. O mesmo critério do servidor (`findBlockForBarber`).
-  const isBlockedFor = (dayKey: string, barberId: string) =>
-    blockedDates.some(
-      (blocked) =>
-        dateOnlyToDayKey(blocked.date) === dayKey &&
-        (blocked.barberId === null || blocked.barberId === barberId),
-    )
+  const isDayAvailableOrPending = (dayKey: string) =>
+    findWindowForDay(windows, dayKey) !== null ||
+    coversDay(pendingRangeRef.current, dayKey)
+
+  // Dia fora das janelas carregadas (outro mês): busca a janela dele. Até a
+  // resposta chegar, a tela mostra "carregando", nunca a ocupação de outro dia.
+  // Com erro, para de tentar sozinho até o cliente pedir de novo.
+  useEffect(() => {
+    if (!selectedDayKey || loadError) return
+    if (!isDayAvailableOrPending(selectedDayKey)) {
+      loadWindow(windowForDay(selectedDayKey, getBarbershopTodayKey()))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDayKey, windows, pendingRange, loadError])
+
+  // Mês visível fora das janelas: busca antes do toque. O calendário avisa
+  // também ao aparecer, e é isso que carrega a janela de hoje até +60 dias
+  // antes do primeiro toque. Não atropela o dia escolhido que ainda está
+  // carregando.
+  const handleVisibleMonthChange = (monthStart: Date) => {
+    if (!showBookingDetails || loadError) return
+    if (selectedDayKey && !isDayAvailableOrPending(selectedDayKey)) return
+    const todayKey = getBarbershopTodayKey()
+    const firstKey = calendarDayKey(monthStart)
+    const lastKey = calendarDayKey(endOfMonth(monthStart))
+    if (lastKey < todayKey) return
+    const startKey = firstKey < todayKey ? todayKey : firstKey
+    if (isDayAvailableOrPending(startKey) && isDayAvailableOrPending(lastKey)) {
+      return
+    }
+    loadWindow(windowForDay(startKey, todayKey))
+  }
+
+  /**
+   * Descarta a ocupação guardada e busca de novo a janela do dia em uso (ou
+   * a de hoje): depois de agendar e quando o servidor recusa porque o horário
+   * deixou de estar livre.
+   */
+  const refreshOccupancy = (dayKey: string | undefined) => {
+    const todayKey = getBarbershopTodayKey()
+    requestGuard.cancel()
+    pendingRangeRef.current = null
+    setWindows([])
+    loadWindow(windowForDay(dayKey ?? todayKey, todayKey))
+  }
+
+  const retryLoading = () => {
+    setLoadError(false)
+    if (blockedDates === null) loadBlockedDates()
+    const todayKey = getBarbershopTodayKey()
+    loadWindow(windowForDay(selectedDayKey ?? todayKey, todayKey))
+  }
 
   // O dia só some do calendário quando a barbearia não abre nele ou nenhum
   // barbeiro pode atender. Se só um estiver bloqueado, o dia continua e a
   // seção dele avisa. "Hoje" é o de São Paulo; o dia da semana sai da chave do
-  // dia, sem fuso.
+  // dia, sem fuso. O mesmo critério de bloqueio do servidor
+  // (`findBlockForBarber`).
   const isDateDisabled = (date: Date) => {
     const dayKey = calendarDayKey(date)
     if (dayKey < getBarbershopTodayKey()) return true
     if (!getDayHours(schedule.weeklyHours, dayKey).isOpen) return true
-    return barbers.every((barber) => isBlockedFor(dayKey, barber.id))
+    return barbers.every((barber) =>
+      isDayBlockedFor(blockedDates ?? [], dayKey, barber.id),
+    )
   }
 
-  // Os horários de cada barbeiro saem de `getOfferedStarts`: cabem inteiros
-  // no expediente do dia, não colidem com nenhum agendamento ativo DELE nem
-  // com um bloqueio de horário dele ou da barbearia (o almoço: nenhum início
-  // cujo intervalo se sobreponha a ele), e seguem a grade, o
-  // agrupamento e a antecedência configurados em
-  // /admin/horarios. A agenda de cada barbeiro é independente: o Luiz ocupado
-  // às 14h não tira o horário do TH.
-  //
-  // Isso é só a oferta: a validação que vale é a do servidor, em
-  // createBooking, que confere apenas a integridade do horário.
-  const barberSlots = useMemo(() => {
-    if (!selectedDayKey || totalDurationMinutes === 0) return []
-
-    const hours = getDayHours(schedule.weeklyHours, selectedDayKey)
-    const notBeforeMinute = getNotBeforeMinute(
-      new Date(),
-      selectedDayKey,
-      schedule.settings.minNoticeMinutes,
-    )
-
-    return barbers.map((barber) => {
-      const barberBookings = dayBookings.filter(
-        (booking) => booking.barberId === barber.id,
-      )
-      const isBlocked = blockedDates.some(
-        (blocked) =>
-          dateOnlyToDayKey(blocked.date) === selectedDayKey &&
-          (blocked.barberId === null || blocked.barberId === barber.id),
-      )
-
-      const times = isBlocked
-        ? []
-        : getOfferedStarts({
-            hours,
-            settings: schedule.settings,
-            durationMinutes: totalDurationMinutes,
-            shortestServiceMinutes,
-            bookings: toDayIntervals(barberBookings, selectedDayKey),
-            // A mesma função que o servidor usa ao recusar.
-            blocks: getBlockedIntervals(
-              schedule.timeBlocks,
-              selectedDayKey,
-              barber.id,
-            ),
-            notBeforeMinute,
-          }).map(minutesToTime)
-
-      return { barber, isBlocked, times }
+  // Horários do dia escolhido, montados só com os dados DESTE dia
+  // (`computeDayOffer`): sem eles, "carregando". Isso é só a oferta: a
+  // validação que vale é a do servidor, em createBooking.
+  const dayOffer = useMemo(() => {
+    if (!selectedDayKey || totalDurationMinutes === 0) return null
+    return computeDayOffer({
+      dayKey: selectedDayKey,
+      occupancy: findWindowForDay(windows, selectedDayKey),
+      blockedDates,
+      barbers,
+      schedule,
+      durationMinutes: totalDurationMinutes,
+      shortestServiceMinutes,
+      now: new Date(),
     })
   }, [
     selectedDayKey,
-    dayBookings,
+    windows,
     blockedDates,
     barbers,
     totalDurationMinutes,
     shortestServiceMinutes,
     schedule,
   ])
+  const isLoadingSlots = dayOffer?.status === "loading"
+  const barberSlots = dayOffer?.status === "ready" ? dayOffer.slots : []
 
   // Com um único barbeiro ativo não há escolha a fazer: os horários dele são os
   // horários da barbearia, sem título por barbeiro, e o barbeiro vai junto do
@@ -272,15 +337,17 @@ const BookingFlow = ({
   const handleDateSelect = (date: Date | undefined) => {
     setSelectedDay(date)
     setSelectedSlot(undefined)
+    setSubmitError(null)
   }
 
   // Escolher um horário em qualquer seção define também o barbeiro. Com um só
   // barbeiro a seção é uma só, então ele é selecionado automaticamente.
   const handleTimeSelect = (barberId: string, time: string) => {
     setSelectedSlot({ barberId, time })
+    setSubmitError(null)
   }
 
-  const handleConfirmClick = async () => {
+  const submitBooking = async () => {
     if (!selectedDayKey || !selectedSlot || selectedServices.length === 0)
       return
     if (isGuest && !guestName.trim()) {
@@ -293,6 +360,7 @@ const BookingFlow = ({
     }
 
     setSubmitError(null)
+    setIsSubmitting(true)
     try {
       // Instante do horário escolhido em São Paulo, não no fuso do aparelho.
       const newDate = barbershopDateTime(selectedDayKey, selectedSlot.time)
@@ -305,26 +373,45 @@ const BookingFlow = ({
       })
 
       if (!result.success) {
-        toast.error(result.message)
-        // O horário continua válido: não adianta desmarcá-lo e travar o
-        // Confirmar. O cliente cancela um agendamento ou troca o telefone e
-        // tenta de novo com a mesma seleção.
+        // O horário continua válido no limite de agendamentos: não adianta
+        // desmarcá-lo e travar o Confirmar. O cliente cancela um agendamento
+        // ou troca o telefone e tenta de novo com a mesma seleção.
         if ("code" in result && result.code === "BOOKING_LIMIT") {
           setSubmitError(result.message)
+          toast.error(result.message)
           return
         }
+        // Horário que deixou de estar livre (alguém agendou antes, bloqueio):
+        // a ocupação é recarregada e o cliente escolhe outro.
+        const message =
+          "code" in result && result.code === "SLOT_UNAVAILABLE"
+            ? `${result.message} Os horários foram atualizados.`
+            : result.message
+        setSubmitError(message)
+        toast.error(message)
         setSelectedSlot(undefined)
-        getBookings({ day: selectedDayKey }).then(setDayBookings)
+        refreshOccupancy(selectedDayKey)
         return
       }
 
       setSelectedDay(undefined)
       setSelectedSlot(undefined)
+      refreshOccupancy(undefined)
       toast.success("Reserva criada com sucesso!")
-    } catch (error) {
-      console.log(error)
-      toast.error("Erro ao criar reserva!")
+    } catch {
+      // Rede caiu ou erro no servidor: mensagem na tela, não a tela de erro
+      // do Next, e o botão volta a funcionar.
+      const message =
+        "Não foi possível agendar agora. Confira a internet e tente de novo."
+      setSubmitError(message)
+      toast.error(message)
+    } finally {
+      setIsSubmitting(false)
     }
+  }
+
+  const handleConfirmClick = () => {
+    void runConfirm(submitBooking)
   }
 
   return (
@@ -400,7 +487,29 @@ const BookingFlow = ({
               selected={selectedDay}
               onSelect={handleDateSelect}
               disabled={isDateDisabled}
+              onVisibleMonthChange={handleVisibleMonthChange}
             />
+
+            {selectedDay && loadError && (
+              <div role="alert" className="space-y-2">
+                <p className="text-destructive text-sm">
+                  Não foi possível carregar os horários.
+                </p>
+                <Button variant="outline" size="sm" onClick={retryLoading}>
+                  Tentar de novo
+                </Button>
+              </div>
+            )}
+
+            {selectedDay && isLoadingSlots && !loadError && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-muted-foreground text-sm"
+              >
+                Carregando horários…
+              </p>
+            )}
 
             {selectedDay &&
               barberSlots.map(({ barber, isBlocked, times }) => (
@@ -446,11 +555,14 @@ const BookingFlow = ({
                 </div>
               ))}
 
-            {selectedDay && barbers.length > 0 && !hasAnySlot && (
-              <p className="text-muted-foreground text-sm">
-                Nenhum horário disponível para essa data.
-              </p>
-            )}
+            {selectedDay &&
+              dayOffer?.status === "ready" &&
+              barbers.length > 0 &&
+              !hasAnySlot && (
+                <p className="text-muted-foreground text-sm">
+                  Nenhum horário disponível para essa data.
+                </p>
+              )}
 
             {barbers.length === 0 && (
               <p className="text-muted-foreground text-sm">
@@ -544,7 +656,7 @@ const BookingFlow = ({
               </div>
             )}
 
-            {submitError && selectedSlot && (
+            {submitError && (
               <p role="alert" className="text-destructive text-sm">
                 {submitError}
               </p>
@@ -553,14 +665,16 @@ const BookingFlow = ({
             <Button
               className="w-full"
               onClick={handleConfirmClick}
+              aria-busy={isSubmitting || undefined}
               disabled={
+                isSubmitting ||
                 !selectedSlot ||
                 !selectedDay ||
                 (isGuest && !guestName.trim()) ||
                 !isPhoneValid
               }
             >
-              Confirmar
+              {isSubmitting ? "Agendando…" : "Confirmar"}
             </Button>
           </CardContent>
         </Card>

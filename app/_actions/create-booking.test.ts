@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { resetFakeDb, state, type FakeTimeBlock } from "../_test/fake-db"
+import {
+  metrics,
+  resetFakeDb,
+  state,
+  type FakeBooking,
+  type FakeTimeBlock,
+} from "../_test/fake-db"
 import { barbershopDateTime } from "../_lib/timezone"
 
 // `createBooking` de ponta a ponta, com o banco falso em memória: nada aqui
 // toca o Postgres. Roda nos dois fusos (`npm test`).
 
 vi.mock("server-only", () => ({}))
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("../_lib/prisma", async () => ({
   db: (await import("../_test/fake-db")).fakeDb,
 }))
@@ -100,5 +107,163 @@ describe("createBooking com almoço 12:00–13:00", () => {
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(read).toBeGreaterThan(lock)
     expect(state.log).not.toContain("booking.create")
+  })
+})
+
+describe("createBooking: regras que não podem enfraquecer", () => {
+  const existing = (
+    time: string,
+    overrides: Partial<FakeBooking> = {},
+  ): FakeBooking => ({
+    id: `b-${time}`,
+    barberId: "luiz",
+    date: barbershopDateTime(DAY, time),
+    durationMinutes: 30,
+    status: "CONFIRMADO",
+    guestPhone: "11912345678",
+    ...overrides,
+  })
+
+  it("limite de 3 agendamentos futuros por telefone", async () => {
+    state.bookings = [
+      existing("09:00"),
+      existing("09:30"),
+      existing("10:00", { barberId: "th" }),
+    ]
+    const result = await book("15:00")
+    expect(result).toMatchObject({ success: false, code: "BOOKING_LIMIT" })
+    expect(state.bookings).toHaveLength(3)
+  })
+
+  it("agendamento cancelado não conta no limite", async () => {
+    state.bookings = [
+      existing("09:00"),
+      existing("09:30"),
+      existing("10:00", { barberId: "th", status: "CANCELADO" }),
+    ]
+    expect(await book("15:00")).toEqual({ success: true })
+  })
+
+  it("recusa data passada, sem ir à transação", async () => {
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: new Date(Date.now() - 60_000),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+    })
+    expect(result).toMatchObject({
+      success: false,
+      message: expect.stringMatching(/já passou/),
+    })
+    expect(metrics.transactions).toBe(0)
+    expect(state.bookings).toHaveLength(0)
+  })
+
+  it("recusa data inválida", async () => {
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: new Date("invalida"),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+    })
+    expect(result).toMatchObject({ success: false })
+    expect(metrics.transactions).toBe(0)
+  })
+
+  it.each(["10:00", "09:45", "10:15"])(
+    "conflito de intervalo com agendamento das 10:00 (30 min): %s recusado",
+    async (time) => {
+      state.bookings = [existing("10:00", { guestPhone: "11999990000" })]
+      const result = await book(time)
+      expect(result).toMatchObject({ success: false, code: "SLOT_UNAVAILABLE" })
+      expect(state.bookings).toHaveLength(1)
+    },
+  )
+
+  it("conflito só com outro barbeiro não atrapalha", async () => {
+    state.bookings = [
+      existing("10:00", { barberId: "th", guestPhone: "11999990000" }),
+    ]
+    expect(await book("10:00")).toEqual({ success: true })
+  })
+
+  it("dia bloqueado para o barbeiro recusa", async () => {
+    state.blockedDates = [
+      {
+        id: "folga",
+        date: new Date(`${DAY}T00:00:00Z`),
+        barberId: "luiz",
+        reason: null,
+      },
+    ]
+    const result = await book("10:00")
+    expect(result).toMatchObject({ success: false, code: "SLOT_UNAVAILABLE" })
+    expect(state.bookings).toHaveLength(0)
+    // Bloqueio só do outro barbeiro não atrapalha.
+    expect((await book("10:00", ["corte"], "th")).success).toBe(true)
+  })
+
+  it("dia bloqueado para a barbearia recusa todos", async () => {
+    state.blockedDates = [
+      {
+        id: "feriado",
+        date: new Date(`${DAY}T00:00:00Z`),
+        barberId: null,
+        reason: null,
+      },
+    ]
+    expect((await book("10:00", ["corte"], "luiz")).success).toBe(false)
+    expect((await book("10:00", ["corte"], "th")).success).toBe(false)
+  })
+
+  it("dia bloqueado não mostra o motivo ao cliente", async () => {
+    state.blockedDates = [
+      {
+        id: "viagem",
+        date: new Date(`${DAY}T00:00:00Z`),
+        barberId: "luiz",
+        reason: "Viagem pessoal",
+      },
+    ]
+    const result = await book("10:00")
+    expect(result).toEqual({
+      success: false,
+      code: "SLOT_UNAVAILABLE",
+      message: "Dia indisponível",
+    })
+    expect(JSON.stringify(result)).not.toContain("Viagem")
+  })
+
+  it("fechamento: 30 min às 19:45 passa do horário (fecha 20:00)", async () => {
+    const result = await book("19:45")
+    expect(result).toMatchObject({ success: false, code: "SLOT_UNAVAILABLE" })
+  })
+})
+
+describe("createBooking: idas ao banco", () => {
+  it("leituras de antes da transação numa rodada só, transação igual", async () => {
+    expect(await book("10:00")).toEqual({ success: true })
+
+    const outside = metrics.calls.filter((call) => !call.startsWith("tx:"))
+    const inside = metrics.calls.filter((call) => call.startsWith("tx:"))
+
+    // Antes desta mudança: as mesmas 8 idas em 5 rodadas sequenciais
+    // (barbeiro → dia bloqueado → serviços → agenda → pré-checagem).
+    expect(outside).toHaveLength(8)
+    expect(metrics.rounds).toBe(2)
+
+    // A transação não mudou: travas, limite, trava da agenda, checagem final
+    // e gravação, nessa ordem.
+    expect(metrics.transactions).toBe(1)
+    expect(inside).toEqual([
+      "tx:$executeRaw",
+      "tx:booking.count",
+      "tx:$executeRaw",
+      "tx:booking.findMany",
+      "tx:timeBlock.findMany",
+      "tx:booking.create",
+    ])
   })
 })

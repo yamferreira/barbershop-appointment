@@ -1,5 +1,6 @@
 "use server"
 
+import { revalidatePath } from "next/cache"
 import { Prisma } from "../generated/prisma"
 import { findBlockForBarber } from "../_lib/blocked-dates"
 import { formatPhone, isValidPhone, normalizePhone } from "../_lib/phone"
@@ -49,8 +50,64 @@ interface CreateBookingParams {
   phone: string
 }
 
+/**
+ * Recusa porque o horário não está mais livre (outro cliente agendou antes,
+ * bloqueio, fechamento): o cliente atualiza a ocupação e pede outro horário.
+ */
+const slotUnavailable = (message: string) => ({
+  success: false as const,
+  code: "SLOT_UNAVAILABLE" as const,
+  message,
+})
+
 export const createBooking = async (params: CreateBookingParams) => {
-  const session = await auth()
+  // Validações que não precisam do banco.
+  const phone =
+    typeof params.phone === "string" ? normalizePhone(params.phone) : ""
+  const isValidDate =
+    params.date instanceof Date && !Number.isNaN(params.date.getTime())
+  const isFutureDate = isValidDate && params.date > new Date()
+  // Repetir o mesmo serviço não muda nada para o cliente e a chave composta de
+  // BookingService recusaria a segunda linha, então o pedido é normalizado.
+  const serviceIds = Array.isArray(params.serviceIds)
+    ? [...new Set(params.serviceIds)]
+    : []
+  const barberId =
+    typeof params.barberId === "string" ? params.barberId : undefined
+
+  // Leituras independentes entre si, numa rodada só (antes eram seis idas em
+  // sequência). Cada uma só roda se a entrada dela é válida; os resultados são
+  // conferidos abaixo NA MESMA ORDEM de antes, então a mensagem de recusa para
+  // cada entrada continua a mesma. A transação, as travas e a checagem final
+  // lá dentro não mudam.
+  const [session, barber, blockedDate, services, schedule] = await Promise.all([
+    auth(),
+    // `barberId` vem do client, então não dá para confiar nele: precisa
+    // existir e estar ativo. Fora isso, qualquer id inventado cairia
+    // direto na FK.
+    barberId
+      ? db.barber.findUnique({
+          where: { id: barberId },
+          select: { id: true, active: true },
+        })
+      : null,
+    barberId && isFutureDate ? findBlockForBarber(params.date, barberId) : null,
+    // Só serviços ativos: a tela do cliente já esconde os inativos, mas ela
+    // pode ter sido carregada antes de o barbeiro desativar um, e o id vem
+    // do client.
+    serviceIds.length > 0
+      ? db.barbershopService.findMany({
+          where: { id: { in: serviceIds }, active: true },
+          select: {
+            id: true,
+            durationMinutes: true,
+            includedInOthers: true,
+            price: true,
+          },
+        })
+      : [],
+    isFutureDate ? getScheduleConfig() : null,
+  ])
 
   let guestName: string | undefined
 
@@ -69,8 +126,6 @@ export const createBooking = async (params: CreateBookingParams) => {
   // Telefone obrigatório em todo agendamento, de convidado ou de usuário
   // logado: é por ele que a barbearia confirma ou remarca o horário. O client
   // já valida com a mesma regra, mas é aqui que ela vale. Grava só dígitos.
-  const phone =
-    typeof params.phone === "string" ? normalizePhone(params.phone) : ""
   if (!isValidPhone(phone)) {
     return {
       success: false as const,
@@ -80,28 +135,19 @@ export const createBooking = async (params: CreateBookingParams) => {
 
   // O client só desabilita dias anteriores a hoje, e a data vem dele: sem esta
   // checagem dava para reservar ontem, ou hoje num horário que já passou.
-  if (!(params.date instanceof Date) || Number.isNaN(params.date.getTime())) {
+  if (!isValidDate) {
     return {
       success: false as const,
       message: "Data inválida. Escolha o dia e o horário de novo.",
     }
   }
-  if (params.date <= new Date()) {
+  if (!isFutureDate || !schedule) {
     return {
       success: false as const,
       message: "Esse horário já passou. Escolha uma data e hora futuras.",
     }
   }
 
-  // `barberId` vem do client, então não dá para confiar nele: precisa existir e
-  // estar ativo. Fora isso, qualquer id inventado cairia direto na FK.
-  const barber =
-    typeof params.barberId === "string"
-      ? await db.barber.findUnique({
-          where: { id: params.barberId },
-          select: { id: true, active: true },
-        })
-      : null
   if (!barber || !barber.active) {
     return {
       success: false as const,
@@ -109,17 +155,11 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
   }
 
-  const blockedDate = await findBlockForBarber(params.date, barber.id)
+  // Sem o motivo do bloqueio: é texto livre do barbeiro (folga, viagem...),
+  // como o nome do bloqueio de horário em `validateSlot`.
   if (blockedDate) {
-    return {
-      success: false as const,
-      message: `Indisponível: ${blockedDate.reason ?? "Data bloqueada"}`,
-    }
+    return slotUnavailable("Dia indisponível")
   }
-
-  // Repetir o mesmo serviço não muda nada para o cliente e a chave composta de
-  // BookingService recusaria a segunda linha, então o pedido é normalizado.
-  const serviceIds = [...new Set(params.serviceIds)]
 
   if (serviceIds.length === 0) {
     return {
@@ -127,18 +167,6 @@ export const createBooking = async (params: CreateBookingParams) => {
       message: "Selecione pelo menos um serviço.",
     }
   }
-
-  // Só serviços ativos: a tela do cliente já esconde os inativos, mas ela pode
-  // ter sido carregada antes de o barbeiro desativar um, e o id vem do client.
-  const services = await db.barbershopService.findMany({
-    where: { id: { in: serviceIds }, active: true },
-    select: {
-      id: true,
-      durationMinutes: true,
-      includedInOthers: true,
-      price: true,
-    },
-  })
 
   // `findMany` devolve só o que existe e está ativo: se veio menos do que foi
   // pedido, algum id é inválido ou foi desativado, e o agendamento não pode
@@ -172,8 +200,8 @@ export const createBooking = async (params: CreateBookingParams) => {
   // ela mudar.
   //
   // Esta primeira passada só recusa cedo o que já está errado; a que vale é a
-  // de dentro da transação, depois da trava.
-  const schedule = await getScheduleConfig()
+  // de dentro da transação, depois da trava. Depende da duração, então fica
+  // depois da rodada de leituras.
   const slot = await checkBookableSlot({
     barberId: barber.id,
     start: params.date,
@@ -181,7 +209,7 @@ export const createBooking = async (params: CreateBookingParams) => {
     schedule,
   })
   if (!slot.ok) {
-    return { success: false as const, message: slot.message }
+    return slotUnavailable(slot.message)
   }
 
   const userId = session?.user?.id as string | undefined
@@ -251,10 +279,9 @@ export const createBooking = async (params: CreateBookingParams) => {
         },
       })
     })
-    return { success: true as const }
   } catch (error) {
     if (error instanceof SlotUnavailable) {
-      return { success: false as const, message: error.message }
+      return slotUnavailable(error.message)
     }
     if (error instanceof BookingLimitReached) {
       return {
@@ -267,11 +294,16 @@ export const createBooking = async (params: CreateBookingParams) => {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      return {
-        success: false as const,
-        message: "Esse horário acabou de ser reservado. Escolha outro horário.",
-      }
+      return slotUnavailable(
+        "Esse horário acabou de ser reservado. Escolha outro horário.",
+      )
     }
     throw error
   }
+
+  // A home mostra os agendamentos do usuário logado no topo, e /bookings a
+  // lista completa: com isso o card aparece sem recarregar a página.
+  revalidatePath("/")
+  revalidatePath("/bookings")
+  return { success: true as const }
 }

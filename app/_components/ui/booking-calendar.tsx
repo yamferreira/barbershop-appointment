@@ -15,7 +15,7 @@ import {
   startOfWeek,
   subMonths,
 } from "date-fns"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   calendarDayFromKey,
   calendarDayKey,
@@ -27,6 +27,12 @@ interface BookingCalendarProps {
   selected?: Date
   onSelect: (date: Date) => void
   disabled?: (date: Date) => boolean
+  /**
+   * Avisado quando o mês visível muda (e na primeira exibição), com o dia 1
+   * dele: o fluxo de agendamento usa para buscar a ocupação de um mês fora da
+   * janela já carregada antes de o cliente tocar num dia.
+   */
+  onVisibleMonthChange?: (monthStart: Date) => void
 }
 
 const capitalize = (text: string) =>
@@ -36,6 +42,7 @@ const BookingCalendar = ({
   selected,
   onSelect,
   disabled,
+  onVisibleMonthChange,
 }: BookingCalendarProps) => {
   // "Hoje" é o de São Paulo, igual no HTML do servidor e no navegador.
   const todayKey = getBarbershopTodayKey()
@@ -43,6 +50,12 @@ const BookingCalendar = ({
   const [visibleMonth, setVisibleMonth] = useState(() =>
     startOfMonth(selected ?? today),
   )
+
+  useEffect(() => {
+    onVisibleMonthChange?.(visibleMonth)
+    // Só a troca de mês interessa; a função pode mudar a cada render do pai.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleMonth])
 
   const weekdayLabels = eachDayOfInterval({
     start: startOfWeek(new Date(), { locale: ptBR }),
