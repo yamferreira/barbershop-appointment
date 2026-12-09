@@ -155,10 +155,10 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
   }
 
+  // Sem o motivo do bloqueio: é texto livre do barbeiro (folga, viagem...),
+  // como o nome do bloqueio de horário em `validateSlot`.
   if (blockedDate) {
-    return slotUnavailable(
-      `Indisponível: ${blockedDate.reason ?? "Data bloqueada"}`,
-    )
+    return slotUnavailable("Dia indisponível")
   }
 
   if (serviceIds.length === 0) {

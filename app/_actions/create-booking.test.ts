@@ -218,6 +218,24 @@ describe("createBooking: regras que não podem enfraquecer", () => {
     expect((await book("10:00", ["corte"], "th")).success).toBe(false)
   })
 
+  it("dia bloqueado não mostra o motivo ao cliente", async () => {
+    state.blockedDates = [
+      {
+        id: "viagem",
+        date: new Date(`${DAY}T00:00:00Z`),
+        barberId: "luiz",
+        reason: "Viagem pessoal",
+      },
+    ]
+    const result = await book("10:00")
+    expect(result).toEqual({
+      success: false,
+      code: "SLOT_UNAVAILABLE",
+      message: "Dia indisponível",
+    })
+    expect(JSON.stringify(result)).not.toContain("Viagem")
+  })
+
   it("fechamento: 30 min às 19:45 passa do horário (fecha 20:00)", async () => {
     const result = await book("19:45")
     expect(result).toMatchObject({ success: false, code: "SLOT_UNAVAILABLE" })
