@@ -1,7 +1,8 @@
 import { requireBarbeiro } from "@/app/_lib/auth"
 import { db } from "@/app/_lib/prisma"
 import { serviceDisplayOrder } from "@/app/_lib/booking-display"
-import AdminBookingItem from "@/app/_components/ui/admin-booking-item"
+import AdminDayAgenda from "@/app/_components/ui/admin-day-agenda"
+import { groupDayAgenda } from "@/app/_lib/admin-day-agenda"
 import AdminBarberFilter from "@/app/_components/ui/admin-barber-filter"
 import {
   getBarbershopDayRange,
@@ -20,7 +21,8 @@ const AdminPage = async ({ searchParams }: AdminPageProps) => {
   const { barbeiro } = await searchParams
   // Hoje em São Paulo. Com `startOfDay(new Date())` no servidor (UTC), das
   // 21h à meia-noite o painel já mostraria o dia seguinte.
-  const today = getBarbershopDayRange(getBarbershopTodayKey())
+  const todayKey = getBarbershopTodayKey()
+  const today = getBarbershopDayRange(todayKey)
 
   // Admin enxerga todos os barbeiros (inclusive inativos, que ainda podem ter
   // agendamentos). Um id desconhecido na URL vira "Todos".
@@ -50,8 +52,7 @@ const AdminPage = async ({ searchParams }: AdminPageProps) => {
       user: true,
       barber: { select: { name: true } },
     },
-    // Mesma ordem de /admin/agendamentos: CONFIRMADO, CONCLUIDO, CANCELADO
-    // (ordem de declaração do enum), com o horário como desempate.
+    // Sem filtro de status: todos aparecem, agrupados por `groupDayAgenda`.
     orderBy: [{ status: "asc" }, { date: "asc" }],
   })
 
@@ -74,15 +75,11 @@ const AdminPage = async ({ searchParams }: AdminPageProps) => {
       )}
 
       {bookings.length > 0 && (
-        <div className="space-y-3">
-          {bookings.map((booking) => (
-            <AdminBookingItem
-              key={booking.id}
-              booking={booking}
-              soleActiveBarberId={soleActiveBarberId}
-            />
-          ))}
-        </div>
+        <AdminDayAgenda
+          agenda={groupDayAgenda(bookings, [], todayKey)}
+          soleActiveBarberId={soleActiveBarberId}
+          serverNow={Date.now()}
+        />
       )}
     </div>
   )

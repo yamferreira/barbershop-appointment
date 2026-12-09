@@ -14,6 +14,7 @@ import { Card, CardContent } from "./card"
 import { Badge } from "./badge"
 import AdminBookingActions from "./admin-booking-actions"
 import BookingPhone from "./booking-phone"
+import ReopenBookingDialog from "./reopen-booking-dialog"
 import RescheduleBookingDialog from "./reschedule-booking-dialog"
 
 interface AdminBookingItemProps {
@@ -28,6 +29,8 @@ interface AdminBookingItemProps {
    * o histórico de quem saiu ficar legível.
    */
   soleActiveBarberId?: string
+  /** Relógio do servidor na renderização (ver `AdminBookingActions`). */
+  serverNow: number
 }
 
 const statusLabel: Record<BookingStatus, string> = {
@@ -48,6 +51,7 @@ const statusClassName: Record<BookingStatus, string> = {
 const AdminBookingItem = ({
   booking,
   soleActiveBarberId,
+  serverNow,
 }: AdminBookingItemProps) => {
   const showBarber = booking.barberId !== soleActiveBarberId
 
@@ -71,13 +75,19 @@ const AdminBookingItem = ({
             </p>
           )}
           {booking.status === "CONFIRMADO" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <AdminBookingActions bookingId={booking.id} />
+            <AdminBookingActions
+              bookingId={booking.id}
+              date={booking.date}
+              serverNow={serverNow}
+            >
               <RescheduleBookingDialog
                 bookingId={booking.id}
                 currentDate={booking.date}
               />
-            </div>
+            </AdminBookingActions>
+          )}
+          {booking.status === "CONCLUIDO" && (
+            <ReopenBookingDialog bookingId={booking.id} />
           )}
         </div>
 
