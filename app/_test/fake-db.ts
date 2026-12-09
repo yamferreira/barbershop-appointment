@@ -17,7 +17,12 @@ export interface FakeBooking {
   status: "CONFIRMADO" | "CONCLUIDO" | "CANCELADO"
   guestName?: string
   guestPhone?: string
-  userId?: string
+  userId?: string | null
+  /** Link privado (`Booking.accessToken`). */
+  accessToken?: string | null
+  /** Serviços do agendamento; sem isto, um Corte. */
+  serviceIds?: string[]
+  updatedAt?: Date
 }
 
 export interface FakeTimeBlock {
@@ -39,12 +44,16 @@ interface DateRange {
   lt?: Date
 }
 
+type UserIdFilter = string | null | { not?: string }
+
 interface BookingWhere {
   barberId?: string
   date?: DateRange
   status?: string | { not?: string }
-  id?: { not?: string }
-  OR?: { guestPhone?: string; userId?: string }[]
+  id?: string | { not?: string }
+  accessToken?: string | { in: string[] }
+  userId?: UserIdFilter
+  OR?: { guestPhone?: string; userId?: UserIdFilter }[]
 }
 
 export interface FakeBlockedDate {
@@ -77,22 +86,38 @@ export const state = {
   services: [
     {
       id: "corte",
+      name: "Corte",
       durationMinutes: 30,
       includedInOthers: false,
       price: 45,
     },
     {
       id: "progressiva",
+      name: "Progressiva",
       durationMinutes: 60,
       includedInOthers: false,
       price: 70,
     },
   ],
+  /** O que `barbershop.findFirst` devolve (nome, endereço, telefones). */
+  barbershop: {
+    name: "Nobre Barbearia",
+    address: "Rua de Teste, 123",
+    phone: [] as string[],
+  },
+  /** Nome de cada usuário, para `booking.user.name`. */
+  users: {} as Record<string, string>,
   log: [] as string[],
 }
 
 export const resetFakeDb = () => {
   state.bookings = []
+  state.barbershop = {
+    name: "Nobre Barbearia",
+    address: "Rua de Teste, 123",
+    phone: [],
+  }
+  state.users = {}
   state.blockedDates = []
   metrics.calls = []
   metrics.rounds = 0
@@ -111,20 +136,73 @@ const matchesStatus = (status: string, filter: BookingWhere["status"]) =>
       ? status === filter
       : filter.not === undefined || status !== filter.not
 
+/** `userId` como o Postgres: `not` não casa com NULL. */
+const matchesUserId = (
+  userId: string | null | undefined,
+  filter: UserIdFilter | undefined,
+) => {
+  const value = userId ?? null
+  if (filter === undefined) return true
+  if (filter === null || typeof filter === "string") return value === filter
+  return value !== null && (filter.not === undefined || value !== filter.not)
+}
+
+const matchesAccessToken = (
+  token: string | null | undefined,
+  filter: BookingWhere["accessToken"],
+) =>
+  filter === undefined
+    ? true
+    : typeof filter === "string"
+      ? token === filter
+      : token != null && filter.in.includes(token)
+
 const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
   (where.barberId === undefined || booking.barberId === where.barberId) &&
+  matchesAccessToken(booking.accessToken, where.accessToken) &&
+  matchesUserId(booking.userId, where.userId) &&
+  (typeof where.id !== "string" || booking.id === where.id) &&
   (where.date?.gt === undefined || booking.date > where.date.gt) &&
   (where.date?.gte === undefined || booking.date >= where.date.gte) &&
   (where.date?.lt === undefined || booking.date < where.date.lt) &&
   matchesStatus(booking.status, where.status) &&
-  (where.id?.not === undefined || booking.id !== where.id.not) &&
+  (typeof where.id !== "object" ||
+    where.id.not === undefined ||
+    booking.id !== where.id.not) &&
   (where.OR === undefined ||
     where.OR.some(
       (condition) =>
         (condition.guestPhone !== undefined &&
           booking.guestPhone === condition.guestPhone) ||
-        (condition.userId !== undefined && booking.userId === condition.userId),
+        (condition.userId !== undefined &&
+          matchesUserId(booking.userId, condition.userId)),
     ))
+
+/**
+ * A linha com as relações que as consultas por token leem (`user`, `barber`,
+ * `services`) e os campos opcionais como o banco devolve (`null`).
+ */
+const withRelations = (booking: FakeBooking) => ({
+  ...booking,
+  userId: booking.userId ?? null,
+  accessToken: booking.accessToken ?? null,
+  guestName: booking.guestName ?? null,
+  guestPhone: booking.guestPhone ?? null,
+  updatedAt: booking.updatedAt ?? booking.date,
+  user: booking.userId
+    ? { name: state.users[booking.userId] ?? "Usuário" }
+    : null,
+  barber: { name: BARBER_NAMES[booking.barberId] ?? "?" },
+  services: (booking.serviceIds ?? ["corte"]).map((id) => ({
+    service: state.services.find((service) => service.id === id) ?? {
+      id,
+      name: id,
+      durationMinutes: 30,
+      includedInOthers: false,
+      price: 0,
+    },
+  })),
+})
 
 const BARBER_NAMES: Record<string, string> = { luiz: "Luiz", th: "TH" }
 
@@ -165,7 +243,10 @@ const makeClient = (inTx: boolean) => {
         ),
     },
     barbershop: {
-      findFirst: async () => ({ phone: [] }),
+      findFirst: async () => ({
+        ...state.barbershop,
+        phone: [...state.barbershop.phone],
+      }),
     },
     barbershopService: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -236,7 +317,7 @@ const makeClient = (inTx: boolean) => {
           .filter((booking) => matchesBooking(booking, where))
           .sort((a, b) => a.date.getTime() - b.date.getTime())
           .map((booking) => ({
-            ...(select ? pick(booking, select) : booking),
+            ...(select ? pick(withRelations(booking), select) : booking),
             // O que o aviso de colisão lê com `include`.
             ...(include && {
               guestName: booking.guestName ?? null,
@@ -247,9 +328,21 @@ const makeClient = (inTx: boolean) => {
             }),
           }))
       },
-      findUnique: async ({ where }: { where: { id: string } }) => {
-        const booking = state.bookings.find((b) => b.id === where.id)
-        return booking ? { ...booking } : null
+      findUnique: async ({
+        where,
+        select,
+      }: {
+        where: { id?: string; accessToken?: string }
+        select?: Record<string, unknown>
+      }) => {
+        log("booking.findUnique")
+        const booking = state.bookings.find((b) =>
+          where.accessToken !== undefined
+            ? b.accessToken === where.accessToken
+            : b.id === where.id,
+        )
+        if (!booking) return null
+        return select ? pick(withRelations(booking), select) : { ...booking }
       },
       count: async ({ where }: { where?: BookingWhere } = {}) =>
         state.bookings.filter((booking) => matchesBooking(booking, where))
@@ -257,9 +350,18 @@ const makeClient = (inTx: boolean) => {
       create: async ({
         data,
       }: {
-        data: Omit<FakeBooking, "id" | "status">
+        data: Omit<FakeBooking, "id" | "status" | "serviceIds"> & {
+          services?: { create: { serviceId: string }[] }
+        }
       }) => {
         log("booking.create")
+        if (
+          data.accessToken &&
+          state.bookings.some((b) => b.accessToken === data.accessToken)
+        ) {
+          // O índice único `Booking_accessToken_key`.
+          throw new Error("Unique constraint failed on accessToken")
+        }
         const booking: FakeBooking = {
           id: `b${state.bookings.length + 1}`,
           status: "CONFIRMADO",
@@ -269,9 +371,23 @@ const makeClient = (inTx: boolean) => {
           guestName: data.guestName,
           guestPhone: data.guestPhone,
           userId: data.userId,
+          accessToken: data.accessToken,
+          serviceIds: data.services?.create.map((s) => s.serviceId),
         }
         state.bookings.push(booking)
         return booking
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: BookingWhere
+        data: Partial<FakeBooking>
+      }) => {
+        log("booking.updateMany")
+        const rows = state.bookings.filter((b) => matchesBooking(b, where))
+        for (const row of rows) Object.assign(row, data)
+        return { count: rows.length }
       },
       update: async ({
         where,
