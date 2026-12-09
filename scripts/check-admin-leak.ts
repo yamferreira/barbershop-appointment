@@ -273,10 +273,15 @@ const main = async () => {
         const isRedirect =
           (response.status >= 300 && response.status < 400) ||
           (variant.name === "RSC" && body.includes("NEXT_REDIRECT;"))
-        // Link privado inexistente ou malformado: tem de ser 404, nos dois
-        // formatos.
-        const isExpected =
-          expect === "redirect" ? isRedirect : response.status === 404
+        // Link privado inexistente ou malformado: tem de ser 404. Como no
+        // redirect, o payload RSC vem com 200 e o 404 dentro do corpo
+        // (`NEXT_HTTP_ERROR_FALLBACK;404`), que é a página "não encontrada".
+        const isNotFound =
+          response.status === 404 ||
+          (variant.name === "RSC" &&
+            response.status === 200 &&
+            body.includes("NEXT_HTTP_ERROR_FALLBACK;404"))
+        const isExpected = expect === "redirect" ? isRedirect : isNotFound
         if (!isExpected) unexpected++
         for (const detector of detectors) {
           const count = detector.count(body)
