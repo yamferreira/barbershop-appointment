@@ -16,6 +16,19 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // Link privado do agendamento e o .ics dele: o endereço é uma credencial.
+  // Sem Referer para os sites que a página abre, fora de buscador e sem cache.
+  async headers() {
+    const privateLinkHeaders = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      { key: "Cache-Control", value: "no-store" },
+    ]
+    return [
+      { source: "/agendamento/:path*", headers: privateLinkHeaders },
+      { source: "/api/agendamento/:path*", headers: privateLinkHeaders },
+    ]
+  },
   // Sem `serverActions.bodySizeLimit`: a foto de serviço vai do navegador
   // direto para a Cloudinary, e as server actions recebem só texto.
 }
