@@ -162,7 +162,9 @@ const BlockedDaysWarning = ({ days }: { days: AdminBlockedDay[] }) => (
   <p className="flex gap-2 text-xs text-amber-200">
     <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
     <span className="min-w-0 break-words">
-      {days.length === 1 ? "Dia bloqueado" : "Dias bloqueados"} no período valem
+      {days.length === 1
+        ? "Dia bloqueado no período vale"
+        : "Dias bloqueados no período valem"}{" "}
       no lugar deste horário: {days.map(describeBlockedDay).join(", ")}.
     </span>
   </p>
@@ -187,6 +189,9 @@ const SpecialHoursSection = ({
   const showScope = barbers.length > 1
   const isEditing = form.id !== undefined
   const formError = validateForm(form)
+  // O formulário novo, ainda intocado, não acusa erro: o Criar fica
+  // desabilitado, sem "Dê um nome" antes de a pessoa digitar qualquer coisa.
+  const isPristine = !isEditing && !form.name && !form.startDate
   const todayKey = getBarbershopTodayKey()
 
   const current = specialHours.filter((rule) => rule.endDate >= todayKey)
@@ -493,7 +498,7 @@ const SpecialHoursSection = ({
           <BlockedDaysWarning days={formOverridden} />
         )}
 
-        {formError && (
+        {formError && !isPristine && (
           <p className="text-destructive text-xs" role="alert">
             {formError}
           </p>
