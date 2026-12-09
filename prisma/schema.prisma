@@ -89,6 +89,7 @@ model Barber {
   bookings      Booking[]
   blockedDates  BlockedDate[]
   timeBlocks    TimeBlock[]
+  specialHours  SpecialHours[]
 }
 
 model Barbershop {
@@ -264,6 +265,48 @@ model TimeBlock {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  @@index([barberId])
+}
+
+/// Horário especial por data: um período (de `startDate` a `endDate`,
+/// inclusive, dias de São Paulo) em que a agenda abre num horário diferente
+/// do da semana ou fica fechada. Vale mesmo num dia em que a semana não abre
+/// (um domingo, por exemplo).
+///
+/// Prioridade, aplicada por `resolveDayHours` (app/_lib/special-hours.ts):
+/// dia bloqueado (`BlockedDate`) > horário especial > horário da semana.
+///
+/// `barberId` segue o `BlockedDate`: nulo vale para a barbearia inteira,
+/// preenchido só para aquele barbeiro (e, no mesmo dia, vence o da barbearia).
+///
+/// Dois tipos, e sempre exatamente um:
+/// - fechado: `closed` verdadeiro e os dois minutos nulos;
+/// - aberto: `closed` falso, `openMinute` < `closeMinute`, minutos desde a
+///   meia-noite de São Paulo em múltiplos de 5 (o fechamento é exclusivo,
+///   como em `BusinessHours`; 1440 = meia-noite).
+///
+/// Dois períodos do mesmo escopo não se sobrepõem: quem garante é a action
+/// (`saveSpecialHours`), dentro de uma transação com trava.
+///
+/// `name` é texto livre do barbeiro e nunca sai para o cliente: a tela de
+/// agendamento recebe só as datas e os minutos (`getScheduleConfig`).
+///
+/// Os CHECKs estão no SQL da migração `special_hours`: o Prisma não os
+/// expressa.
+model SpecialHours {
+  id          String   @id @default(uuid())
+  name        String
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  closed      Boolean  @default(false)
+  openMinute  Int?
+  closeMinute Int?
+  barberId    String?
+  barber      Barber?  @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([endDate])
   @@index([barberId])
 }
 
