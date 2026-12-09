@@ -51,6 +51,39 @@ const SLOT_TAKEN: ReopenResult = {
 
 type ReopenClient = Pick<PrismaClient, "$transaction">
 
+type ReadClient = Pick<Prisma.TransactionClient, "booking">
+
+/**
+ * Outro agendamento ativo (não cancelado) do mesmo barbeiro ocupa parte do
+ * horário? Só lê: o script de manutenção usa no dry-run, e a reabertura usa
+ * dentro da transação, depois da trava.
+ */
+export const hasReopenConflict = async (
+  client: ReadClient,
+  booking: {
+    id: string
+    barberId: string
+    date: Date
+    durationMinutes: number
+  },
+) => {
+  const dayKey = getBarbershopDayKey(booking.date)
+  const day = getBarbershopDayRange(dayKey)
+  const others = await client.booking.findMany({
+    where: {
+      barberId: booking.barberId,
+      date: { gte: day.start, lt: day.end },
+      status: { not: "CANCELADO" },
+      id: { not: booking.id },
+    },
+    select: { date: true, durationMinutes: true },
+  })
+  const [own] = toDayIntervals([booking], dayKey)
+  return toDayIntervals(others, dayKey).some((other) =>
+    intervalsOverlap(own, other),
+  )
+}
+
 export const reopenConcludedBooking = async (
   client: ReopenClient,
   bookingId: string,
@@ -72,25 +105,7 @@ export const reopenConcludedBooking = async (
 
       await lockBarberDay(tx, booking.barberId, booking.date)
 
-      const dayKey = getBarbershopDayKey(booking.date)
-      const day = getBarbershopDayRange(dayKey)
-      const others = await tx.booking.findMany({
-        where: {
-          barberId: booking.barberId,
-          date: { gte: day.start, lt: day.end },
-          status: { not: "CANCELADO" },
-          id: { not: booking.id },
-        },
-        select: { date: true, durationMinutes: true },
-      })
-      const [own] = toDayIntervals([booking], dayKey)
-      if (
-        toDayIntervals(others, dayKey).some((other) =>
-          intervalsOverlap(own, other),
-        )
-      ) {
-        return SLOT_TAKEN
-      }
+      if (await hasReopenConflict(tx, booking)) return SLOT_TAKEN
 
       const { count } = await tx.booking.updateMany({
         where: { id: booking.id, status: "CONCLUIDO" },
