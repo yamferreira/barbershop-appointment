@@ -1,6 +1,6 @@
 "use client"
 
-import type { Barbershop, BarbershopService } from "../../generated/prisma"
+import type { BarbershopService } from "../../generated/prisma"
 import { CheckIcon } from "lucide-react"
 import ServiceImage from "./service-image"
 import { Button } from "./button"
@@ -43,7 +43,13 @@ import {
   getBarbershopTodayKey,
 } from "@/app/_lib/timezone"
 import { cn } from "@/app/_lib/utils"
+import { formatPrice } from "@/app/_lib/booking-display"
+import { rememberGuestToken } from "@/app/_lib/guest-bookings-storage"
 import { toast } from "sonner"
+import BookingConfirmation, {
+  type ConfirmationBarbershop,
+  type ConfirmedBooking,
+} from "./booking-confirmation"
 
 type ServiceWithNumberPrice = Omit<BarbershopService, "price"> & {
   price: number
@@ -60,7 +66,11 @@ interface SelectedSlot {
 
 interface BookingFlowProps {
   services: ServiceWithNumberPrice[]
-  barbershop: Pick<Barbershop, "name">
+  /**
+   * Nome, endereço e WhatsApp (55 + dígitos, ou `null`) da barbearia, para o
+   * resumo e a tela de confirmação. Tudo já público em /barbershop.
+   */
+  barbershop: ConfirmationBarbershop
   barbers: BarberOption[]
   /**
    * Telefone (só dígitos) do último agendamento do usuário logado, para
@@ -87,11 +97,6 @@ const lastServiceCardClassName = (count: number) =>
     count % 2 === 1 && "col-span-2 mx-auto w-[calc(50%-0.375rem)]",
     count % 2 === 1 && "sm:col-span-1 sm:mx-0 sm:w-auto",
     count % 3 === 1 && "sm:col-start-2",
-  )
-
-const formatPrice = (price: number) =>
-  Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-    price,
   )
 
 const BookingFlow = ({
@@ -138,6 +143,9 @@ const BookingFlow = ({
   // agendamentos do telefone). Fica visível acima do Confirmar, além do toast,
   // e some quando o cliente troca o telefone.
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // Agendamento recém-criado: a tela de confirmação entra no lugar do
+  // formulário até o cliente pedir outro agendamento.
+  const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null)
 
   const isGuest = !data?.user
   const phoneDigits = normalizePhone(phone)
@@ -394,6 +402,20 @@ const BookingFlow = ({
         return
       }
 
+      // Visitante: o aparelho lembra o link para o card "Seus agendamentos".
+      // Quem tem login já vê o agendamento na conta.
+      if (isGuest) rememberGuestToken(result.accessToken)
+      setConfirmed({
+        token: result.accessToken,
+        date: newDate,
+        durationMinutes: totalDurationMinutes,
+        serviceNames: selectedServicesLabel,
+        totalPrice,
+        barberName: isSingleBarber ? undefined : selectedBarber?.name,
+        clientName: isGuest
+          ? guestName.trim()
+          : (data?.user?.name ?? undefined),
+      })
       setSelectedDay(undefined)
       setSelectedSlot(undefined)
       refreshOccupancy(undefined)
@@ -412,6 +434,17 @@ const BookingFlow = ({
 
   const handleConfirmClick = () => {
     void runConfirm(submitBooking)
+  }
+
+  if (confirmed) {
+    return (
+      <BookingConfirmation
+        booking={confirmed}
+        barbershop={barbershop}
+        isGuest={isGuest}
+        onNewBooking={() => setConfirmed(null)}
+      />
+    )
   }
 
   return (
