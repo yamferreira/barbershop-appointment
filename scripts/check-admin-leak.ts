@@ -18,12 +18,18 @@
  *   bloqueio de horário. O banco é só LIDO (SELECT), e nenhum valor é
  *   impresso: o relatório diz só a categoria e quantas ocorrências.
  *
+ * Link privado do agendamento: pede /agendamento/<token aleatório> (e o .ics
+ * dele) com um token no formato certo que não existe, e um malformado. Tem de
+ * ser 404 e sem dado sensível. Com o banco, os `accessToken` reais também
+ * entram na busca: nenhuma resposta anônima pode trazer um.
+ *
  * `--sem-banco` pula a parte do banco e fica só com os padrões genéricos.
  *
  * Cada rota é pedida como HTML e como payload RSC (o que a navegação no client
  * busca), três vezes cada: o tempo de resposta varia entre tentativas, e uma
  * só poderia passar por sorte.
  */
+import { randomBytes } from "crypto"
 import { PrismaClient } from "../app/generated/prisma"
 
 const args = process.argv.slice(2)
@@ -43,6 +49,18 @@ const PROTECTED_ROUTES = [
   "/admin/horarios",
   "/admin/servicos",
   "/bookings",
+]
+
+/**
+ * Link privado com token que não existe (formato certo, 32 bytes aleatórios
+ * como os de verdade) e com token malformado: o mesmo 404, sem dado.
+ */
+const randomToken = randomBytes(32).toString("base64url")
+const PRIVATE_LINK_ROUTES = [
+  `/agendamento/${randomToken}`,
+  "/agendamento/token-malformado",
+  `/api/agendamento/${randomToken}.ics`,
+  "/api/agendamento/token-malformado.ics",
 ]
 
 /** Os `<h1>` das telas do admin. */
@@ -113,24 +131,37 @@ const SAO_PAULO_DAY = new Intl.DateTimeFormat("en-CA", {
 const loadDbDetectors = async () => {
   const db = new PrismaClient()
   try {
-    const [barbers, bookings, users, blocks, timeBlocks] = await Promise.all([
-      db.barber.findMany({ select: { calendarToken: true } }),
-      db.booking.findMany({
-        select: { guestName: true, guestPhone: true, date: true },
-      }),
-      db.user.findMany({ select: { name: true, email: true } }),
-      // O motivo é texto livre do barbeiro ("Médico"...); feriado não é segredo.
-      db.blockedDate.findMany({
-        where: { NOT: { reason: { startsWith: "Feriado" } } },
-        select: { reason: true },
-      }),
-      // Nome do bloqueio de horário, texto livre do barbeiro. Antes da
-      // migração `time_block` a tabela não existe: segue sem esses nomes.
-      db.timeBlock.findMany({ select: { name: true } }).catch((error) => {
-        if (error?.code === "P2021") return []
-        throw error
-      }),
-    ])
+    const [barbers, bookings, users, blocks, timeBlocks, accessTokens] =
+      await Promise.all([
+        db.barber.findMany({ select: { calendarToken: true } }),
+        db.booking.findMany({
+          select: { guestName: true, guestPhone: true, date: true },
+        }),
+        db.user.findMany({ select: { name: true, email: true } }),
+        // O motivo é texto livre do barbeiro ("Médico"...); feriado não é segredo.
+        db.blockedDate.findMany({
+          where: { NOT: { reason: { startsWith: "Feriado" } } },
+          select: { reason: true },
+        }),
+        // Nome do bloqueio de horário, texto livre do barbeiro. Antes da
+        // migração `time_block` a tabela não existe: segue sem esses nomes.
+        db.timeBlock.findMany({ select: { name: true } }).catch((error) => {
+          if (error?.code === "P2021") return []
+          throw error
+        }),
+        // Link privado do agendamento. Antes da migração `booking_access_token`
+        // a coluna não existe: segue sem esses tokens.
+        db.booking
+          .findMany({
+            where: { accessToken: { not: null } },
+            select: { accessToken: true },
+          })
+          .then((rows) => rows.flatMap((row) => row.accessToken ?? []))
+          .catch((error) => {
+            if (error?.code === "P2022") return [] as string[]
+            throw error
+          }),
+      ])
     const reasons = blocks
       .map((block) => block.reason?.trim() ?? "")
       .filter((reason) => reason.length >= 4)
@@ -172,13 +203,15 @@ const loadDbDetectors = async () => {
       literalDetector("e-mail de usuário", emails),
       literalDetector("motivo de bloqueio", reasons),
       literalDetector("nome de bloqueio de horário", timeBlockNames),
+      literalDetector("token de link de agendamento", accessTokens),
     ]
 
     console.log(
       `Banco (só leitura): ${barbers.length} token(s), ${new Set(phones).size} telefone(s), ` +
         `${new Set(guestNames).size} nome(s) de cliente, ${new Set(userNames).size} nome(s) e ` +
         `${new Set(emails).size} e-mail(s) de usuário, ${new Set(reasons).size} motivo(s) de ` +
-        `bloqueio e ${new Set(timeBlockNames).size} nome(s) de bloqueio de horário para procurar.`,
+        `bloqueio, ${new Set(timeBlockNames).size} nome(s) de bloqueio de horário e ` +
+        `${accessTokens.length} token(s) de link de agendamento para procurar.`,
     )
     return { detectors, upcomingDays }
   } finally {
@@ -209,11 +242,19 @@ const main = async () => {
 
   let leaks = 0
 
-  for (const route of routes) {
+  const checks = [
+    ...routes.map((route) => ({ route, expect: "redirect" as const })),
+    ...PRIVATE_LINK_ROUTES.map((route) => ({
+      route,
+      expect: "notFound" as const,
+    })),
+  ]
+
+  for (const { route, expect } of checks) {
     for (const variant of VARIANTS) {
       const found = new Map<string, number>()
       const statuses = new Set<number>()
-      let notRedirected = 0
+      let unexpected = 0
 
       for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         const response = await fetch(`${baseUrl}${route}`, {
@@ -232,7 +273,11 @@ const main = async () => {
         const isRedirect =
           (response.status >= 300 && response.status < 400) ||
           (variant.name === "RSC" && body.includes("NEXT_REDIRECT;"))
-        if (!isRedirect) notRedirected++
+        // Link privado inexistente ou malformado: tem de ser 404, nos dois
+        // formatos.
+        const isExpected =
+          expect === "redirect" ? isRedirect : response.status === 404
+        if (!isExpected) unexpected++
         for (const detector of detectors) {
           const count = detector.count(body)
           if (count > 0) {
@@ -247,15 +292,19 @@ const main = async () => {
       const statusText = [...statuses].join("/")
       const label = `${route} [${variant.name}]`.padEnd(48)
 
-      if (found.size === 0 && notRedirected === 0) {
+      if (found.size === 0 && unexpected === 0) {
         console.log(`  OK      ${label} status ${statusText}`)
         continue
       }
 
       leaks++
       const details = [...found].map(([what, count]) => `${what} ×${count}`)
-      if (notRedirected > 0) {
-        details.push(`sem redirecionar em ${notRedirected} de ${ATTEMPTS}`)
+      if (unexpected > 0) {
+        details.push(
+          expect === "redirect"
+            ? `sem redirecionar em ${unexpected} de ${ATTEMPTS}`
+            : `sem 404 em ${unexpected} de ${ATTEMPTS}`,
+        )
       }
       console.log(
         `  VAZOU   ${label} status ${statusText}: ${details.join("; ")}`,
@@ -266,7 +315,7 @@ const main = async () => {
   console.log("")
   if (leaks > 0) {
     console.log(
-      `FALHOU: ${leaks} resposta(s) com dado sensível ou sem redirecionar.`,
+      `FALHOU: ${leaks} resposta(s) com dado sensível, sem redirecionar ou sem 404.`,
     )
     process.exit(1)
   }
