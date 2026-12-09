@@ -76,13 +76,33 @@ const statusView = (booking: BookingLinkViewData, cancelled: boolean) => {
 const Row = ({
   label,
   children,
+  keepValue = false,
 }: {
   label: string
   children: React.ReactNode
+  /**
+   * O valor fica inteiro numa linha e o rótulo é que quebra, se faltar
+   * espaço (o preço numa tela de 320 px).
+   */
+  keepValue?: boolean
 }) => (
   <div className="flex items-start justify-between gap-3">
-    <p className="text-muted-foreground shrink-0 text-sm">{label}</p>
-    <p className="min-w-0 text-right text-sm break-words">{children}</p>
+    <p
+      className={cn(
+        "text-muted-foreground text-sm",
+        keepValue ? "min-w-0" : "shrink-0",
+      )}
+    >
+      {label}
+    </p>
+    <p
+      className={cn(
+        "text-right text-sm",
+        keepValue ? "shrink-0 whitespace-nowrap" : "min-w-0 break-words",
+      )}
+    >
+      {children}
+    </p>
   </div>
 )
 
@@ -155,7 +175,7 @@ const BookingLinkView = ({
           {booking.barberName && (
             <Row label="Barbeiro">{booking.barberName}</Row>
           )}
-          <Row label="Valor pela tabela atual">
+          <Row label="Valor pela tabela atual" keepValue>
             <span className="font-bold">{formatPrice(booking.totalPrice)}</span>
           </Row>
           {booking.address && (
