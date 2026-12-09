@@ -155,7 +155,7 @@ const BookingLinkView = ({
           {booking.barberName && (
             <Row label="Barbeiro">{booking.barberName}</Row>
           )}
-          <Row label="Total">
+          <Row label="Valor pela tabela atual">
             <span className="font-bold">{formatPrice(booking.totalPrice)}</span>
           </Row>
           {booking.address && (
