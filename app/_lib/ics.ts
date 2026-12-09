@@ -1,5 +1,6 @@
 /**
- * Geração de iCalendar (RFC 5545) para o feed da agenda do barbeiro.
+ * Geração de iCalendar (RFC 5545): o feed da agenda do barbeiro e o arquivo
+ * de um agendamento avulso que o cliente importa (link privado).
  *
  * Sem dependência externa: o formato que o feed usa é pequeno e as regras que
  * importam estão todas aqui —
@@ -75,25 +76,45 @@ export interface IcsEvent {
   updatedAt: Date
   summary: string
   description?: string
+  /** Endereço do evento (LOCATION). */
+  location?: string
+  /** Padrão CONFIRMED; agendamento cancelado sai como CANCELLED. */
+  status?: "CONFIRMED" | "CANCELLED"
+  /** Lembrete (VALARM) tantos minutos antes do início. */
+  alarmMinutesBefore?: number
 }
 
 interface IcsCalendar {
-  name: string
+  /**
+   * Nome da agenda assinada (feed do barbeiro). Sem nome, o arquivo é de um
+   * evento avulso para importar: nada de X-WR-CALNAME nem intervalo de
+   * atualização, que só fazem sentido numa assinatura.
+   */
+  name?: string
   events: IcsEvent[]
+  prodId?: string
 }
 
-export const buildCalendar = ({ name, events }: IcsCalendar) => {
+export const buildCalendar = ({
+  name,
+  events,
+  prodId = "-//Nobre Barbearia//Agenda do barbeiro//PT-BR",
+}: IcsCalendar) => {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Nobre Barbearia//Agenda do barbeiro//PT-BR",
+    `PRODID:${prodId}`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-CALNAME:${escapeText(name)}`,
-    // Sugestão de intervalo de atualização. O Apple Calendar respeita; o
-    // Google Agenda ignora e atualiza no ritmo dele (pode levar horas).
-    "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
-    "X-PUBLISHED-TTL:PT1H",
+    ...(name
+      ? [
+          `X-WR-CALNAME:${escapeText(name)}`,
+          // Sugestão de intervalo de atualização. O Apple Calendar respeita; o
+          // Google Agenda ignora e atualiza no ritmo dele (pode levar horas).
+          "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+          "X-PUBLISHED-TTL:PT1H",
+        ]
+      : []),
   ]
 
   for (const event of events) {
@@ -108,8 +129,18 @@ export const buildCalendar = ({ name, events }: IcsCalendar) => {
       ...(event.description
         ? [`DESCRIPTION:${escapeText(event.description)}`]
         : []),
-      "STATUS:CONFIRMED",
+      ...(event.location ? [`LOCATION:${escapeText(event.location)}`] : []),
+      `STATUS:${event.status ?? "CONFIRMED"}`,
       "TRANSP:OPAQUE",
+      ...(event.alarmMinutesBefore !== undefined
+        ? [
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            `DESCRIPTION:${escapeText(event.summary)}`,
+            `TRIGGER:-PT${Math.max(0, Math.round(event.alarmMinutesBefore))}M`,
+            "END:VALARM",
+          ]
+        : []),
       "END:VEVENT",
     )
   }

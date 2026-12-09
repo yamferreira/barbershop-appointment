@@ -30,3 +30,15 @@ export const formatServiceNames = (services: { service: { name: string } }[]) =>
  */
 export const formatBookingEnd = (date: Date, durationMinutes: number) =>
   formatInBarbershopTz(getBookingEnd(date, durationMinutes), "HH:mm")
+
+/** Preço em reais: "R$ 45,00". */
+export const formatPrice = (price: number) =>
+  Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+    price,
+  )
+
+/** "Segunda-feira, 1 de março", no fuso da barbearia. */
+export const formatBookingDay = (date: Date) => {
+  const text = formatInBarbershopTz(date, "EEEE, d 'de' MMMM")
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
