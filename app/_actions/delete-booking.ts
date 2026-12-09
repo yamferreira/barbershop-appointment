@@ -2,12 +2,16 @@
 
 import { revalidatePath } from "next/cache"
 import { auth } from "../_lib/auth-config"
+import { canCancelBooking } from "../_lib/booking-link"
 import { db } from "../_lib/prisma"
 
 /**
  * Cancelamento feito pelo cliente. Não apaga o registro: marca como CANCELADO,
  * que é o que o admin enxerga e o que o índice parcial
  * `Booking_barberId_date_active_key` ignora, liberando o horário.
+ *
+ * Vale a mesma regra do link privado (`canCancelBooking`): só CONFIRMADO e
+ * com o horário ainda à frente da antecedência mínima.
  *
  * O nome `deleteBooking` ficou do tempo em que a linha era removida.
  */
@@ -39,6 +43,14 @@ export const deleteBooking = async (bookingId: string) => {
         booking.status === "CANCELADO"
           ? "Este agendamento já foi cancelado."
           : "Este agendamento já foi concluído e não pode ser cancelado.",
+    }
+  }
+
+  if (!canCancelBooking(booking, new Date())) {
+    return {
+      success: false as const,
+      message:
+        "Esse horário já passou e não pode mais ser cancelado. Fale com a barbearia.",
     }
   }
 

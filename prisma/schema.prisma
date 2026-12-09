@@ -158,6 +158,14 @@ model Booking {
 
   services BookingService[]
 
+  // Credencial do link privado do agendamento (/agendamento/<token>): quem
+  // tem o link vê e cancela sem conta. 32 bytes aleatórios em base64url,
+  // gerados no `createBooking`. Anulável porque os agendamentos anteriores a
+  // esta coluna não têm link (sem backfill). É segredo: só sai na resposta do
+  // `createBooking` para quem criou e nas telas abertas pelo próprio token;
+  // nunca em `select`/`include` que chegue ao client por outro caminho.
+  accessToken String? @unique
+
   // Campos da relação antiga (um serviço por agendamento). Continuam aqui
   // porque esta migração é aditiva: os dados são copiados para
   // `BookingService` e só a migração seguinte remove a coluna.

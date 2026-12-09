@@ -8,6 +8,8 @@ import { getActiveBarbers } from "./_actions/get-barbers"
 import { getLastBookingPhone } from "./_lib/last-booking-phone"
 import { formatInBarbershopTz } from "./_lib/timezone"
 import { getScheduleConfig } from "./_lib/schedule-config"
+import { barbershopWhatsAppNumber } from "./_lib/booking-share"
+import GuestBookingsSection from "./_components/ui/guest-bookings-section"
 
 const Home = async () => {
   const session = await auth()
@@ -67,6 +69,14 @@ const Home = async () => {
           </div>
         )}
 
+        {/* Agendamentos que este aparelho lembra pelo link privado (feitos
+            sem conta). Carrega no navegador; sem nenhum, não aparece. */}
+        <GuestBookingsSection
+          barbershopName={barbershop?.name}
+          showBarber={barbers.length > 1}
+          isLoggedIn={Boolean(session?.user)}
+        />
+
         <div className="flex-1">
           <h2 className="mb-3 text-xs font-bold text-[var(--brand-gold)] uppercase">
             Novo agendamento
@@ -74,7 +84,13 @@ const Home = async () => {
           {barbershop ? (
             <BookingFlow
               services={services}
-              barbershop={{ name: barbershop.name }}
+              barbershop={{
+                name: barbershop.name,
+                address: barbershop.address,
+                // Os mesmos telefones que /barbershop mostra; nada fixo no
+                // código.
+                whatsAppNumber: barbershopWhatsAppNumber(barbershop.phone),
+              }}
               barbers={barbers}
               defaultPhone={lastPhone}
               schedule={schedule}

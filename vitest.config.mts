@@ -7,6 +7,9 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
   },
+  // JSX com o runtime automático, como o Next compila: os testes da página
+  // /agendamento/[token] importam o componente da página.
+  esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
     include: ["app/**/*.test.ts"],

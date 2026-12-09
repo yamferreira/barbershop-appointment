@@ -7,6 +7,7 @@ import {
   type FakeTimeBlock,
 } from "../_test/fake-db"
 import { barbershopDateTime } from "../_lib/timezone"
+import { BOOKING_TOKEN_PATTERN } from "../_lib/booking-link"
 
 // `createBooking` de ponta a ponta, com o banco falso em memória: nada aqui
 // toca o Postgres. Roda nos dois fusos (`npm test`).
@@ -53,7 +54,7 @@ beforeEach(() => {
 
 describe("createBooking com almoço 12:00–13:00", () => {
   it("30 min às 11:30 passa (termina 12:00)", async () => {
-    expect(await book("11:30")).toEqual({ success: true })
+    expect(await book("11:30")).toMatchObject({ success: true })
     expect(state.bookings).toHaveLength(1)
   })
 
@@ -72,7 +73,7 @@ describe("createBooking com almoço 12:00–13:00", () => {
   )
 
   it("30 min às 13:00 passa", async () => {
-    expect(await book("13:00")).toEqual({ success: true })
+    expect(await book("13:00")).toMatchObject({ success: true })
   })
 
   it("a duração é a do servidor: 1h às 11:30 cruza o almoço", async () => {
@@ -141,7 +142,7 @@ describe("createBooking: regras que não podem enfraquecer", () => {
       existing("09:30"),
       existing("10:00", { barberId: "th", status: "CANCELADO" }),
     ]
-    expect(await book("15:00")).toEqual({ success: true })
+    expect(await book("15:00")).toMatchObject({ success: true })
   })
 
   it("recusa data passada, sem ir à transação", async () => {
@@ -186,7 +187,7 @@ describe("createBooking: regras que não podem enfraquecer", () => {
     state.bookings = [
       existing("10:00", { barberId: "th", guestPhone: "11999990000" }),
     ]
-    expect(await book("10:00")).toEqual({ success: true })
+    expect(await book("10:00")).toMatchObject({ success: true })
   })
 
   it("dia bloqueado para o barbeiro recusa", async () => {
@@ -244,7 +245,7 @@ describe("createBooking: regras que não podem enfraquecer", () => {
 
 describe("createBooking: idas ao banco", () => {
   it("leituras de antes da transação numa rodada só, transação igual", async () => {
-    expect(await book("10:00")).toEqual({ success: true })
+    expect(await book("10:00")).toMatchObject({ success: true })
 
     const outside = metrics.calls.filter((call) => !call.startsWith("tx:"))
     const inside = metrics.calls.filter((call) => call.startsWith("tx:"))
@@ -265,5 +266,42 @@ describe("createBooking: idas ao banco", () => {
       "tx:timeBlock.findMany",
       "tx:booking.create",
     ])
+  })
+})
+
+describe("createBooking: link privado (accessToken)", () => {
+  it("gera um token novo por agendamento, grava e devolve só a quem criou", async () => {
+    const first = await book("10:00")
+    const second = await book("11:00")
+    if (!first.success || !second.success) throw new Error("devia agendar")
+
+    expect(first.accessToken).toMatch(BOOKING_TOKEN_PATTERN)
+    expect(second.accessToken).toMatch(BOOKING_TOKEN_PATTERN)
+    expect(first.accessToken).not.toBe(second.accessToken)
+    // O mesmo valor da resposta é o que ficou no banco.
+    expect(state.bookings.map((b) => b.accessToken)).toEqual([
+      first.accessToken,
+      second.accessToken,
+    ])
+    // A resposta é só isso: nada de id, telefone ou outros dados.
+    expect(Object.keys(first).sort()).toEqual(["accessToken", "success"])
+  })
+
+  it("recusa não devolve token nem grava", async () => {
+    state.bookings = [
+      {
+        id: "outro",
+        barberId: "luiz",
+        date: barbershopDateTime(DAY, "10:00"),
+        durationMinutes: 30,
+        status: "CONFIRMADO",
+        guestPhone: "11999990000",
+        accessToken: "x".repeat(43),
+      },
+    ]
+    const result = await book("10:00")
+    expect(result).toMatchObject({ success: false, code: "SLOT_UNAVAILABLE" })
+    expect(result).not.toHaveProperty("accessToken")
+    expect(JSON.stringify(result)).not.toContain("x".repeat(43))
   })
 })

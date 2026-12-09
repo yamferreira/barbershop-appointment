@@ -15,6 +15,7 @@ import { getScheduleConfig } from "../_lib/schedule-config"
 import { calculateBookingTotals } from "../_lib/booking-totals"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
+import { generateBookingAccessToken } from "../_lib/booking-token"
 
 /**
  * Mensagem de limite conforme quem pede. Convidado não tem tela de
@@ -213,6 +214,9 @@ export const createBooking = async (params: CreateBookingParams) => {
   }
 
   const userId = session?.user?.id as string | undefined
+  // Link privado do agendamento (ver e cancelar sem conta). Gerado para todos,
+  // com ou sem login: também serve para o calendário e para compartilhar.
+  const accessToken = generateBookingAccessToken()
 
   try {
     // Contagem e criação na mesma transação, serializadas por advisory lock.
@@ -268,6 +272,7 @@ export const createBooking = async (params: CreateBookingParams) => {
           // sem login, mas hoje guarda o telefone de TODO agendamento, inclusive
           // de usuário logado. Não foi renomeada para não exigir migração.
           guestPhone: phone,
+          accessToken,
           services: {
             create: serviceIds.map((serviceId) => ({ serviceId })),
           },
@@ -292,7 +297,10 @@ export const createBooking = async (params: CreateBookingParams) => {
     }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
+      error.code === "P2002" &&
+      // Colisão do token (256 bits: não acontece na prática) não é horário
+      // ocupado; segue como erro.
+      !String(error.meta?.target ?? "").includes("accessToken")
     ) {
       return slotUnavailable(
         "Esse horário acabou de ser reservado. Escolha outro horário.",
@@ -305,5 +313,7 @@ export const createBooking = async (params: CreateBookingParams) => {
   // lista completa: com isso o card aparece sem recarregar a página.
   revalidatePath("/")
   revalidatePath("/bookings")
-  return { success: true as const }
+  // O token só sai aqui, na resposta para quem acabou de criar: é o link
+  // privado dele. Nenhuma outra action pública o devolve.
+  return { success: true as const, accessToken }
 }
