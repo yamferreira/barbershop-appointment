@@ -1,13 +1,13 @@
 import { dateOnlyToDayKey } from "./date-only"
 import { type OccupancyWindow, occupancyForDay } from "./occupancy"
 import {
-  getDayHours,
   getNotBeforeMinute,
   getOfferedStarts,
   minutesToTime,
   type PublicSchedule,
   toDayIntervals,
 } from "./schedule-engine"
+import { resolveDayHours } from "./special-hours"
 import { getBlockedIntervals } from "./time-blocks"
 
 /** Dia bloqueado, como `getBlockedDates` entrega: sem o motivo. */
@@ -23,6 +23,7 @@ export interface BarberOption {
 
 export interface BarberSlots {
   barber: BarberOption
+  /** Não atende no dia: dia bloqueado ou fechado (especial ou semana). */
   isBlocked: boolean
   times: string[]
 }
@@ -44,8 +45,61 @@ export const isDayBlockedFor = (
   )
 
 /**
+ * O horário do dia para o barbeiro, pela prioridade única de
+ * `resolveDayHours`: dia bloqueado > horário especial > horário da semana.
+ */
+export const getBarberDayHours = ({
+  schedule,
+  blockedDates,
+  dayKey,
+  barberId,
+}: {
+  schedule: Pick<PublicSchedule, "weeklyHours" | "specialHours">
+  blockedDates: readonly DayBlock[]
+  dayKey: string
+  barberId: string
+}) =>
+  resolveDayHours({
+    weeklyHours: schedule.weeklyHours,
+    specialHours: schedule.specialHours,
+    dayKey,
+    barberId,
+    dayBlocked: isDayBlockedFor(blockedDates, dayKey, barberId),
+  })
+
+/**
+ * Se o calendário do cliente risca o dia: já passou, ou nenhum barbeiro
+ * atende nele (bloqueado, fechado por horário especial ou pela semana). Um
+ * horário especial aberto acende um dia em que a semana não abre; um fechado
+ * apaga. Se só um barbeiro não atende, o dia continua e a seção dele avisa.
+ */
+export const isDayUnavailable = ({
+  schedule,
+  blockedDates,
+  barbers,
+  dayKey,
+  todayKey,
+}: {
+  schedule: Pick<PublicSchedule, "weeklyHours" | "specialHours">
+  blockedDates: readonly DayBlock[]
+  barbers: readonly BarberOption[]
+  dayKey: string
+  todayKey: string
+}) =>
+  dayKey < todayKey ||
+  barbers.every(
+    (barber) =>
+      !getBarberDayHours({
+        schedule,
+        blockedDates,
+        dayKey,
+        barberId: barber.id,
+      }).hours.isOpen,
+  )
+
+/**
  * Horários de cada barbeiro no dia, pelo motor (`getOfferedStarts`): cabem no
- * expediente, não colidem com agendamento ativo DELE nem com bloqueio de
+ * horário do dia dele (`getBarberDayHours`, com o horário especial), não colidem com agendamento ativo DELE nem com bloqueio de
  * horário dele ou da barbearia, e seguem grade, agrupamento e antecedência.
  * A agenda de cada barbeiro é independente.
  *
@@ -82,7 +136,6 @@ export const computeDayOffer = ({
   }
   if (durationMinutes === 0) return { status: "ready", slots: [] }
 
-  const hours = getDayHours(schedule.weeklyHours, dayKey)
   const notBeforeMinute = getNotBeforeMinute(
     now,
     dayKey,
@@ -92,7 +145,15 @@ export const computeDayOffer = ({
   return {
     status: "ready",
     slots: barbers.map((barber) => {
-      const isBlocked = isDayBlockedFor(blockedDates, dayKey, barber.id)
+      // Horário do dia DESTE barbeiro: um horário especial pode ser só dele.
+      // Dia bloqueado ou fechado para ele: "não atende nesse dia".
+      const { hours } = getBarberDayHours({
+        schedule,
+        blockedDates,
+        dayKey,
+        barberId: barber.id,
+      })
+      const isBlocked = !hours.isOpen
       const times = isBlocked
         ? []
         : getOfferedStarts({

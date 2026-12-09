@@ -251,8 +251,10 @@ describe("createBooking: idas ao banco", () => {
     const inside = metrics.calls.filter((call) => call.startsWith("tx:"))
 
     // Antes desta mudança: as mesmas 8 idas em 5 rodadas sequenciais
-    // (barbeiro → dia bloqueado → serviços → agenda → pré-checagem).
-    expect(outside).toHaveLength(8)
+    // (barbeiro → dia bloqueado → serviços → agenda → pré-checagem). O
+    // horário especial soma uma ida à leitura da agenda e uma à
+    // pré-checagem, dentro das mesmas duas rodadas.
+    expect(outside).toHaveLength(10)
     expect(metrics.rounds).toBe(2)
 
     // A transação não mudou: travas, limite, trava da agenda, checagem final
@@ -264,6 +266,7 @@ describe("createBooking: idas ao banco", () => {
       "tx:$executeRaw",
       "tx:booking.findMany",
       "tx:timeBlock.findMany",
+      "tx:specialHours.findMany",
       "tx:booking.create",
     ])
   })

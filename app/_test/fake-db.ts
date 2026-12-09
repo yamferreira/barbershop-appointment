@@ -1,6 +1,7 @@
 /**
  * Banco falso em memória para os testes das actions (`createBooking`,
- * `rescheduleBooking`, `saveTimeBlock`, `deleteTimeBlock`). Nada aqui fala com o Postgres: o banco é único e
+ * `rescheduleBooking`, `saveTimeBlock`, `deleteTimeBlock`,
+ * `saveSpecialHours`, `deleteSpecialHours`). Nada aqui fala com o Postgres: o banco é único e
  * compartilhado com o site no ar, e os testes não podem gravar nele.
  *
  * Implementa só as consultas que essas actions fazem, com os filtros que elas
@@ -37,6 +38,38 @@ export interface FakeTimeBlock {
   active: boolean
   barberId: string | null
 }
+
+export interface FakeSpecialHours {
+  id: string
+  name: string
+  /** Meia-noite UTC do dia, como a coluna `@db.Date` chega do Prisma. */
+  startDate: Date
+  endDate: Date
+  closed: boolean
+  openMinute: number | null
+  closeMinute: number | null
+  barberId: string | null
+}
+
+interface SpecialHoursWhere {
+  id?: string | { not?: string }
+  barberId?: string | null
+  startDate?: { lte?: Date }
+  endDate?: { gte?: Date }
+  OR?: { barberId: string | null }[]
+}
+
+const matchesSpecialHours = (row: FakeSpecialHours, where: SpecialHoursWhere) =>
+  (where.id === undefined ||
+    (typeof where.id === "string"
+      ? row.id === where.id
+      : where.id.not === undefined || row.id !== where.id.not)) &&
+  (where.barberId === undefined || row.barberId === where.barberId) &&
+  (where.startDate?.lte === undefined ||
+    row.startDate <= where.startDate.lte) &&
+  (where.endDate?.gte === undefined || row.endDate >= where.endDate.gte) &&
+  (where.OR === undefined ||
+    where.OR.some((condition) => condition.barberId === row.barberId))
 
 interface DateRange {
   gt?: Date
@@ -81,6 +114,9 @@ export const state = {
   bookings: [] as FakeBooking[],
   blockedDates: [] as FakeBlockedDate[],
   timeBlocks: [] as FakeTimeBlock[],
+  specialHours: [] as FakeSpecialHours[],
+  /** Horários especiais que só a transação enxerga (criados no meio do caminho). */
+  specialHoursOnlyInTx: [] as FakeSpecialHours[],
   /** Bloqueios que só a transação enxerga (criados "no meio do caminho"). */
   timeBlocksOnlyInTx: [] as FakeTimeBlock[],
   services: [
@@ -126,6 +162,8 @@ export const resetFakeDb = () => {
   metrics.active = 0
   state.timeBlocks = []
   state.timeBlocksOnlyInTx = []
+  state.specialHours = []
+  state.specialHoursOnlyInTx = []
   state.log = []
 }
 
@@ -207,6 +245,7 @@ const withRelations = (booking: FakeBooking) => ({
 const BARBER_NAMES: Record<string, string> = { luiz: "Luiz", th: "TH" }
 
 let nextTimeBlockId = 1
+let nextSpecialHoursId = 1
 
 const pick = <T extends object>(row: T, select?: Record<string, unknown>) => {
   if (!select) return { ...row }
@@ -225,22 +264,85 @@ const makeClient = (inTx: boolean) => {
     barber: {
       findUnique: async ({ where }: { where: { id: string } }) =>
         ["luiz", "th"].includes(where.id)
-          ? { id: where.id, active: true }
+          ? { id: where.id, active: true, name: BARBER_NAMES[where.id] }
           : null,
     },
     blockedDate: {
       findMany: async ({
         where,
       }: {
-        where?: { date?: Date; OR?: { barberId: string | null }[] }
+        where?: {
+          date?: Date | { gte?: Date; lte?: Date }
+          OR?: { barberId: string | null }[]
+        }
       } = {}) =>
-        state.blockedDates.filter(
-          (blocked) =>
-            (where?.date === undefined ||
-              blocked.date.getTime() === where.date.getTime()) &&
+        state.blockedDates.filter((blocked) => {
+          const date = where?.date
+          const matchesDate =
+            date === undefined
+              ? true
+              : date instanceof Date
+                ? blocked.date.getTime() === date.getTime()
+                : (date.gte === undefined || blocked.date >= date.gte) &&
+                  (date.lte === undefined || blocked.date <= date.lte)
+          return (
+            matchesDate &&
             (where?.OR === undefined ||
-              where.OR.some((c) => c.barberId === blocked.barberId)),
-        ),
+              where.OR.some((c) => c.barberId === blocked.barberId))
+          )
+        }),
+    },
+    specialHours: {
+      findMany: async ({
+        where = {},
+        select,
+        take,
+      }: {
+        where?: SpecialHoursWhere
+        select?: Record<string, unknown>
+        take?: number
+      } = {}) => {
+        log("specialHours.findMany")
+        const rows = inTx
+          ? [...state.specialHours, ...state.specialHoursOnlyInTx]
+          : state.specialHours
+        const found = rows
+          .filter((row) => matchesSpecialHours(row, where))
+          .sort((a, b) => a.startDate.getTime() - b.startDate.getTime())
+          .map((row) => pick(row, select))
+        return take === undefined ? found : found.slice(0, take)
+      },
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = state.specialHours.find((rule) => rule.id === where.id)
+        return row ? { ...row } : null
+      },
+      create: async ({ data }: { data: Omit<FakeSpecialHours, "id"> }) => {
+        log("specialHours.create")
+        const row = { id: `sh${nextSpecialHoursId++}`, ...data }
+        state.specialHours.push(row)
+        return row
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string }
+        data: Partial<FakeSpecialHours>
+      }) => {
+        log("specialHours.update")
+        const row = state.specialHours.find((rule) => rule.id === where.id)
+        if (!row) throw new Error("not found")
+        Object.assign(row, data)
+        return row
+      },
+      deleteMany: async ({ where }: { where: { id: string } }) => {
+        log("specialHours.deleteMany")
+        const before = state.specialHours.length
+        state.specialHours = state.specialHours.filter(
+          (rule) => rule.id !== where.id,
+        )
+        return { count: before - state.specialHours.length }
+      },
     },
     barbershop: {
       findFirst: async () => ({
@@ -405,7 +507,13 @@ const makeClient = (inTx: boolean) => {
     },
     $executeRaw: async (strings: TemplateStringsArray) => {
       const sql = strings.join("?")
-      log(sql.includes("hashtext(?::text)") ? "lock:barber-day" : "lock:other")
+      log(
+        sql.includes("hashtext(?::text)")
+          ? "lock:barber-day"
+          : sql.includes("special-hours")
+            ? "lock:special-hours"
+            : "lock:other",
+      )
       return 0
     },
   }
