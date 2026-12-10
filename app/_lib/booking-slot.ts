@@ -5,13 +5,14 @@ import { db } from "./prisma"
 import { getScheduleConfig } from "./schedule-config"
 import {
   type DayHours,
-  getDayHours,
   minutesToTime,
   type PublicSchedule,
   type SlotViolation,
   toDayIntervals,
   validateSlot,
 } from "./schedule-engine"
+import { resolveDayHours } from "./special-hours"
+import { findDaySpecialHours } from "./special-hours-store"
 import { findDayTimeBlocks } from "./time-block-store"
 import { type CollidingTimeBlock, intervalsOverlap } from "./time-blocks"
 import { getBarbershopDayKey, getBarbershopDayRange } from "./timezone"
@@ -63,10 +64,12 @@ const messageFor = (reason: SlotViolation, hours: DayHours) => {
 
 /**
  * A checagem de integridade que `createBooking` e `rescheduleBooking`
- * compartilham: carrega o horário do dia, os agendamentos ativos e os
- * bloqueios de horário do barbeiro e chama `validateSlot`. Não confere grade,
- * agrupamento nem antecedência (são só de oferta), nem o bloqueio de dia
- * inteiro, que segue em `findBlockForBarber`.
+ * compartilham: carrega os agendamentos ativos, os bloqueios de horário e o
+ * horário especial do barbeiro no dia, resolve o horário do dia
+ * (`resolveDayHours`: especial > semana) e chama `validateSlot`. Não confere
+ * grade, agrupamento nem antecedência (são só de oferta), nem o bloqueio de
+ * dia inteiro, que vem antes de tudo e segue em `findBlockForBarber`, nas
+ * duas actions, antes desta checagem.
  *
  * Bloqueio de horário é regra de intervalo: com almoço 12:00–13:00, 11:30 de
  * 30 min passa (termina 12:00, encostar não é sobrepor) e 11:45 não. Para o
@@ -100,7 +103,6 @@ export const checkBookableSlot = async ({
 }): Promise<SlotCheck> => {
   const config = schedule ?? (await getScheduleConfig())
   const dayKey = getBarbershopDayKey(start)
-  const hours = getDayHours(config.weeklyHours, dayKey)
 
   // Minuto cheio: `toDayIntervals` lê o relógio em HH:mm, então 9:00:30
   // passaria como 9:00 e seria gravado com os 30 segundos.
@@ -108,14 +110,23 @@ export const checkBookableSlot = async ({
     return {
       ok: false,
       reason: "OTHER",
-      message: messageFor("NOT_ON_5_MIN", hours),
+      message: messageFor(
+        "NOT_ON_5_MIN",
+        resolveDayHours({
+          weeklyHours: config.weeklyHours,
+          specialHours: config.specialHours,
+          dayKey,
+          barberId,
+        }).hours,
+      ),
     }
   }
 
   const day = getBarbershopDayRange(dayKey)
-  // Os dois com o mesmo `client`: dentro da transação, depois da trava, a
-  // leitura já vê o que foi gravado antes dela.
-  const [dayBookings, dayTimeBlocks] = await Promise.all([
+  // Os três com o mesmo `client`: dentro da transação, depois da trava, a
+  // leitura já vê o que foi gravado antes dela. O horário especial é lido
+  // aqui, e não tirado de `config`, pelo mesmo motivo.
+  const [dayBookings, dayTimeBlocks, daySpecialHours] = await Promise.all([
     client.booking.findMany({
       where: {
         barberId,
@@ -128,7 +139,17 @@ export const checkBookableSlot = async ({
       select: { date: true, durationMinutes: true },
     }),
     findDayTimeBlocks({ dayKey, barberId, client }),
+    findDaySpecialHours({ dayKey, barberId, client }),
   ])
+
+  // Mesma prioridade da tela do cliente. O bloqueio de dia inteiro já foi
+  // conferido por quem chama (`findBlockForBarber`), antes daqui.
+  const { hours } = resolveDayHours({
+    weeklyHours: config.weeklyHours,
+    specialHours: daySpecialHours,
+    dayKey,
+    barberId,
+  })
 
   const [slot] = toDayIntervals([{ date: start, durationMinutes }], dayKey)
   // `validateSlot` olha agendamentos antes de bloqueios: horário que bate em

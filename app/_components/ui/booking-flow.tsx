@@ -21,12 +21,12 @@ import {
   calculateBookingTotals,
   getGroupingThresholdMinutes,
 } from "@/app/_lib/booking-totals"
-import { getDayHours, type PublicSchedule } from "@/app/_lib/schedule-engine"
+import type { PublicSchedule } from "@/app/_lib/schedule-engine"
 import {
   type BarberOption,
   computeDayOffer,
   type DayBlock,
-  isDayBlockedFor,
+  isDayUnavailable,
   singleFlight,
 } from "@/app/_lib/booking-offer"
 import {
@@ -276,19 +276,20 @@ const BookingFlow = ({
     loadWindow(windowForDay(selectedDayKey ?? todayKey, todayKey))
   }
 
-  // O dia só some do calendário quando a barbearia não abre nele ou nenhum
-  // barbeiro pode atender. Se só um estiver bloqueado, o dia continua e a
-  // seção dele avisa. "Hoje" é o de São Paulo; o dia da semana sai da chave do
-  // dia, sem fuso. O mesmo critério de bloqueio do servidor
-  // (`findBlockForBarber`).
-  const isDateDisabled = (date: Date) => {
-    const dayKey = calendarDayKey(date)
-    if (dayKey < getBarbershopTodayKey()) return true
-    if (!getDayHours(schedule.weeklyHours, dayKey).isOpen) return true
-    return barbers.every((barber) =>
-      isDayBlockedFor(blockedDates ?? [], dayKey, barber.id),
-    )
-  }
+  // O dia só some do calendário quando nenhum barbeiro atende nele: dia
+  // bloqueado, horário especial fechado ou a semana não abre, nessa ordem de
+  // prioridade (`resolveDayHours`, a mesma do servidor). Um horário especial
+  // aberto acende um dia em que a semana não abre. Se só um barbeiro não
+  // atende, o dia continua e a seção dele avisa. "Hoje" é o de São Paulo; o
+  // dia da semana sai da chave do dia, sem fuso.
+  const isDateDisabled = (date: Date) =>
+    isDayUnavailable({
+      schedule,
+      blockedDates: blockedDates ?? [],
+      barbers,
+      dayKey: calendarDayKey(date),
+      todayKey: getBarbershopTodayKey(),
+    })
 
   // Horários do dia escolhido, montados só com os dados DESTE dia
   // (`computeDayOffer`): sem eles, "carregando". Isso é só a oferta: a

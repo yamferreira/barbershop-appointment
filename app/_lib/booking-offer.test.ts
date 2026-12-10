@@ -18,6 +18,7 @@ const schedule: PublicSchedule = {
   // Grade de 30 min, sem agrupamento: a conta fica fácil de ler.
   settings: { ...DEFAULT_OFFER_SETTINGS, smartGrouping: false },
   timeBlocks: [],
+  specialHours: [],
 }
 
 const barbers = [

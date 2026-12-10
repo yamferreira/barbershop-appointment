@@ -1,3 +1,4 @@
+import type { PublicSpecialHours } from "./special-hours"
 import type { PublicTimeBlock } from "./time-blocks"
 import { formatInBarbershopTz, getBarbershopDayKey } from "./timezone"
 
@@ -58,6 +59,13 @@ export interface PublicSchedule {
    * sem o nome. Quem monta a oferta resolve o dia com `getBlockedIntervals`.
    */
   timeBlocks: PublicTimeBlock[]
+  /**
+   * Horários especiais que ainda não terminaram: só datas, minutos e
+   * barbeiro, sem o nome. Quem monta a oferta resolve o dia com
+   * `resolveDayHours`, que aplica a prioridade (dia bloqueado > especial >
+   * semana).
+   */
+  specialHours: PublicSpecialHours[]
 }
 
 /** Intervalo ocupado [start, end), em minutos do dia. */
