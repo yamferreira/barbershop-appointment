@@ -12,8 +12,11 @@ import {
 import type { CollidingTimeBlock } from "@/app/_lib/time-blocks"
 import { getScheduleConfig } from "@/app/_lib/schedule-config"
 import { db } from "@/app/_lib/prisma"
+import { reopenConcludedBooking } from "@/app/_lib/booking-reopen"
+import { canCompleteBooking } from "@/app/_lib/booking-status"
 import {
   barbershopDateTime,
+  formatInBarbershopTz,
   getBarbershopDayKey,
   getBarbershopDayRange,
   isDayKey,
@@ -23,8 +26,11 @@ import {
  * Conta agendamentos por dia (yyyy-MM-dd) num intervalo, para os badges do
  * calendário mensal do admin. Conta só CONFIRMADO (o que ainda vai
  * acontecer): cancelados e concluídos ficam fora do resumo, um dia só com
- * eles aparece sem indicador. A lista de detalhes da página continua
- * mostrando todos os status, com a marcação visual que já os diferencia.
+ * eles aparece sem indicador. A lista do dia mostra todos os status, em
+ * grupos (`groupDayAgenda`).
+ *
+ * Como "Concluir" só vale a partir do horário de início, um dia futuro não
+ * tem concluído: ali o número é tudo o que ocupa a agenda.
  *
  * `barberId` restringe a contagem a um barbeiro; sem ele, soma todos.
  *
@@ -64,11 +70,26 @@ export const getMonthBookingCounts = async ({
   return counts
 }
 
+/**
+ * Concluir ou cancelar um agendamento CONFIRMADO.
+ *
+ * - Só a partir de CONFIRMADO: concluído e cancelado não mudam por aqui
+ *   (concluído volta com `reopenBooking`).
+ * - Concluir só quando o horário de início já chegou (`canCompleteBooking`).
+ *   Cancelar vale a qualquer hora.
+ * - O status entra no where: uma mudança gravada entre a leitura e a escrita
+ *   (o cliente cancelando pelo link) não é sobrescrita.
+ */
 export const updateBookingStatus = async (
   bookingId: string,
   status: "CONCLUIDO" | "CANCELADO",
 ) => {
   await requireBarbeiro()
+
+  // Argumento de Server Action chega do navegador: confere o valor.
+  if (status !== "CONCLUIDO" && status !== "CANCELADO") {
+    return { success: false as const, message: "Ação inválida." }
+  }
 
   const booking = await db.booking.findUnique({
     where: { id: bookingId },
@@ -81,10 +102,56 @@ export const updateBookingStatus = async (
     }
   }
 
-  await db.booking.update({
-    where: { id: bookingId },
+  if (booking.status !== "CONFIRMADO") {
+    return {
+      success: false as const,
+      message:
+        booking.status === "CANCELADO"
+          ? "Este agendamento já foi cancelado."
+          : "Este agendamento já foi concluído.",
+    }
+  }
+
+  if (status === "CONCLUIDO" && !canCompleteBooking(booking, new Date())) {
+    return {
+      success: false as const,
+      message: `Só dá para concluir a partir do horário do agendamento (${formatInBarbershopTz(booking.date, "dd/MM 'às' HH:mm")}).`,
+    }
+  }
+
+  const { count } = await db.booking.updateMany({
+    where: { id: bookingId, status: "CONFIRMADO" },
     data: { status },
   })
+
+  if (count === 0) {
+    return {
+      success: false as const,
+      message: "Este agendamento mudou de status. Atualize a página.",
+    }
+  }
+
+  revalidatePath("/admin")
+  revalidatePath("/admin/agendamentos")
+
+  return { success: true as const }
+}
+
+/**
+ * "Reabrir": volta um agendamento CONCLUIDO para CONFIRMADO, para desfazer
+ * um "Concluir" clicado por engano. A regra está em `reopenConcludedBooking`.
+ */
+export const reopenBooking = async (bookingId: string) => {
+  await requireBarbeiro()
+
+  if (typeof bookingId !== "string" || !bookingId) {
+    return { success: false as const, message: "Agendamento não encontrado." }
+  }
+
+  const result = await reopenConcludedBooking(db, bookingId)
+  if (!result.ok) {
+    return { success: false as const, message: result.message }
+  }
 
   revalidatePath("/admin")
   revalidatePath("/admin/agendamentos")
@@ -144,6 +211,15 @@ export const rescheduleBooking = async (
     return {
       success: false as const,
       message: "Agendamento não encontrado.",
+    }
+  }
+
+  // Concluído ou cancelado não muda de horário: concluído volta com
+  // "Reabrir" e cancelado já liberou o horário dele.
+  if (booking.status !== "CONFIRMADO") {
+    return {
+      success: false as const,
+      message: "Só um agendamento confirmado pode ser remarcado.",
     }
   }
 
