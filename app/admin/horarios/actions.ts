@@ -7,6 +7,8 @@ import {
   formatBookingEnd,
   formatServiceNames,
   serviceDisplayOrder,
+  bookingClientName,
+  NO_CLIENT_NAME,
 } from "@/app/_lib/booking-display"
 import { isDayBlockedFor } from "@/app/_lib/booking-offer"
 import { dateOnlyToDayKey, dayKeyToDateOnly } from "@/app/_lib/date-only"
@@ -153,7 +155,7 @@ const findNewlyOutOfHours = async (
     })
     .map((booking) => ({
       id: booking.id,
-      clientName: booking.user?.name ?? booking.guestName ?? "Cliente sem nome",
+      clientName: bookingClientName(booking) ?? NO_CLIENT_NAME,
       barberName: booking.barber.name,
       serviceNames: formatServiceNames(booking.services),
       phone: booking.guestPhone,
@@ -450,7 +452,7 @@ const findBookingsLeftOutside = async ({
     })
     .map((booking) => ({
       id: booking.id,
-      clientName: booking.user?.name ?? booking.guestName ?? "Cliente sem nome",
+      clientName: bookingClientName(booking) ?? NO_CLIENT_NAME,
       barberName: booking.barber.name,
       serviceNames: formatServiceNames(booking.services),
       phone: booking.guestPhone,

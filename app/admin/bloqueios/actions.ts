@@ -9,6 +9,8 @@ import {
   formatBookingEnd,
   formatServiceNames,
   serviceDisplayOrder,
+  bookingClientName,
+  NO_CLIENT_NAME,
 } from "@/app/_lib/booking-display"
 import { sanitizeGuestName } from "@/app/_lib/guest-name"
 import { db } from "@/app/_lib/prisma"
@@ -81,7 +83,7 @@ const getBookingsOnDate = async (
   // já está marcado nesse dia", não quanto tempo cada um ocupa.
   return bookings.map((booking) => ({
     id: booking.id,
-    clientName: booking.user?.name ?? booking.guestName ?? "Cliente sem nome",
+    clientName: bookingClientName(booking) ?? NO_CLIENT_NAME,
     barberName: booking.barber.name,
     serviceNames: formatServiceNames(booking.services),
     phone: booking.guestPhone,
@@ -347,7 +349,7 @@ const findTimeBlockConflicts = async (
     )
     .map((booking) => ({
       id: booking.id,
-      clientName: booking.user?.name ?? booking.guestName ?? "Cliente sem nome",
+      clientName: bookingClientName(booking) ?? NO_CLIENT_NAME,
       barberName: booking.barber.name,
       serviceNames: formatServiceNames(booking.services),
       phone: booking.guestPhone,

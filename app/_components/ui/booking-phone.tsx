@@ -16,9 +16,10 @@ interface BookingPhoneProps {
 
 /**
  * Telefone do agendamento para o barbeiro: número formatado com link `tel:`
- * e atalho para o WhatsApp. Agendamento antigo sem telefone mostra "Sem
- * telefone". Sem hooks, então serve em server e client components (lista do
- * admin e aviso de bloqueio).
+ * e atalho para o WhatsApp. Sem telefone (agendamento que o barbeiro fez sem
+ * número, ou dado antigo) não renderiza nada: nem texto no lugar, nem link de
+ * ligação, nem WhatsApp. Sem hooks, então serve em server e client components
+ * (lista do admin e aviso de bloqueio).
  *
  * Sem cor fixa nos links: herdar a cor do texto mantém o contraste onde quer
  * que o telefone apareça (card do admin, diálogo de bloqueio).
@@ -26,13 +27,7 @@ interface BookingPhoneProps {
 const BookingPhone = ({ phone, className }: BookingPhoneProps) => {
   const digits = phone ? normalizePhone(phone) : ""
 
-  if (!phone || !digits) {
-    return (
-      <p className={cn("text-muted-foreground text-sm", className)}>
-        Sem telefone
-      </p>
-    )
-  }
+  if (!phone || !digits) return null
 
   // Número gravado fora do padrão (dado antigo) ainda aparece e liga, mas sem
   // WhatsApp: wa.me com número errado abre conversa com outra pessoa.
