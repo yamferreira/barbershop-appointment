@@ -49,6 +49,16 @@ export const formatPhone = (stored: string) => {
   return isValidPhone(digits) ? maskPhone(digits) : stored
 }
 
+/**
+ * Telefone do agendamento para exibir, ou `null` quando não há número
+ * (agendamento do barbeiro sem telefone, ou dado antigo vazio). Quem chama
+ * não mostra nada no lugar: nem "null", nem "undefined", nem traço.
+ */
+export const formatOptionalPhone = (stored: string | null | undefined) => {
+  if (!stored || !normalizePhone(stored)) return null
+  return formatPhone(stored)
+}
+
 export const phoneTelHref = (digits: string) => `tel:+55${digits}`
 
 export const phoneWhatsAppUrl = (digits: string) => `https://wa.me/55${digits}`

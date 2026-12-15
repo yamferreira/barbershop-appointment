@@ -46,9 +46,17 @@ interface CreateBookingParams {
   serviceIds: string[]
   barberId: string
   date: Date
+  /**
+   * Nome de quem será atendido. Obrigatório sem login; ignorado para CLIENTE
+   * logado (vale o nome da conta); opcional para BARBEIRO (vazio = nome da
+   * conta dele).
+   */
   guestName?: string
-  /** Obrigatório para todos, com ou sem login. Aceita com ou sem máscara. */
-  phone: string
+  /**
+   * Aceita com ou sem máscara. Obrigatório para todos, menos para BARBEIRO
+   * logado, que pode deixar vazio (aí nenhum telefone é gravado).
+   */
+  phone?: string
 }
 
 /**
@@ -111,8 +119,20 @@ export const createBooking = async (params: CreateBookingParams) => {
   ])
 
   let guestName: string | undefined
+  // Quem agenda é a conta de um barbeiro: a role vem da sessão, lida no banco
+  // pelo next-auth (`strategy: "database"`), nunca de algo que o navegador
+  // mande. Ele marca horário para si ou para clientes sem conta, então nome e
+  // telefone são opcionais só para ele.
+  const isBarberAccount = session?.user?.role === "BARBEIRO"
 
-  if (!session?.user) {
+  if (isBarberAccount) {
+    // Sem nome digitado, fica o da própria conta. Mesma limpeza do nome de
+    // visitante: os dois vão para o admin e para o feed .ics.
+    guestName =
+      sanitizeGuestName(params.guestName) ||
+      sanitizeGuestName(session?.user?.name) ||
+      undefined
+  } else if (!session?.user) {
     // Aparado, sem controle/quebra de linha e com no máximo 80 caracteres:
     // o nome vai para o admin e para o feed .ics dos barbeiros.
     guestName = sanitizeGuestName(params.guestName)
@@ -127,7 +147,10 @@ export const createBooking = async (params: CreateBookingParams) => {
   // Telefone obrigatório em todo agendamento, de convidado ou de usuário
   // logado: é por ele que a barbearia confirma ou remarca o horário. O client
   // já valida com a mesma regra, mas é aqui que ela vale. Grava só dígitos.
-  if (!isValidPhone(phone)) {
+  // A exceção é o barbeiro: vazio passa (e nada é gravado), mas um número
+  // preenchido tem de ser válido como o de qualquer um.
+  const skipPhone = isBarberAccount && phone === ""
+  if (!skipPhone && !isValidPhone(phone)) {
     return {
       success: false as const,
       message: "Informe um telefone válido com DDD.",
@@ -230,18 +253,27 @@ export const createBooking = async (params: CreateBookingParams) => {
     // 2 = conta. A ordem é sempre telefone e depois conta, então duas
     // transações nunca esperam uma pela outra em ciclo.
     await db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(1, hashtext(${phone}))`
+      // Sem telefone (só o barbeiro chega aqui assim) não há o que travar nem
+      // contar por número: a conta, logo abaixo, continua valendo.
+      if (!skipPhone) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(1, hashtext(${phone}))`
+      }
       if (userId) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(2, hashtext(${userId}))`
       }
 
       // Logado conta pelo telefone OU pela conta: trocar de número não
       // libera mais vagas, e o mesmo número em outra conta também conta.
+      // Sem telefone o filtro por número sai inteiro: `guestPhone: null`
+      // casaria com todo agendamento sem número, de qualquer pessoa.
       const activeCount = await tx.booking.count({
         where: {
           date: { gt: new Date() },
           status: { not: "CANCELADO" },
-          OR: [{ guestPhone: phone }, ...(userId ? [{ userId }] : [])],
+          OR: [
+            ...(skipPhone ? [] : [{ guestPhone: phone }]),
+            ...(userId ? [{ userId }] : []),
+          ],
         },
       })
       if (activeCount >= MAX_ACTIVE_BOOKINGS_PER_PHONE) {
@@ -271,7 +303,7 @@ export const createBooking = async (params: CreateBookingParams) => {
           // `guestPhone` é nome histórico: a coluna nasceu para o agendamento
           // sem login, mas hoje guarda o telefone de TODO agendamento, inclusive
           // de usuário logado. Não foi renomeada para não exigir migração.
-          guestPhone: phone,
+          guestPhone: skipPhone ? null : phone,
           accessToken,
           services: {
             create: serviceIds.map((serviceId) => ({ serviceId })),

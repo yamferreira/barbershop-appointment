@@ -1,8 +1,7 @@
-import { addDays, addMinutes, subDays } from "date-fns"
+import { addDays, subDays } from "date-fns"
+import { barberFeedEvent } from "@/app/_lib/barber-feed"
 import { CALENDAR_TOKEN_PATTERN } from "@/app/_lib/calendar-token"
-import { formatServiceNames } from "@/app/_lib/booking-display"
-import { buildCalendar, type IcsEvent } from "@/app/_lib/ics"
-import { formatPhone } from "@/app/_lib/phone"
+import { buildCalendar } from "@/app/_lib/ics"
 import { db } from "@/app/_lib/prisma"
 
 /**
@@ -75,7 +74,8 @@ export const GET = async (
       guestName: true,
       // Nome histórico: guarda o telefone do agendamento.
       guestPhone: true,
-      user: { select: { name: true } },
+      // A role decide qual nome vale (`bookingClientName`).
+      user: { select: { name: true, role: true } },
       services: {
         select: { service: { select: { name: true } } },
         orderBy: { service: { position: "asc" } },
@@ -84,21 +84,7 @@ export const GET = async (
     orderBy: { date: "asc" },
   })
 
-  const events: IcsEvent[] = bookings.map((booking) => {
-    const client = booking.user?.name ?? booking.guestName ?? "Cliente sem nome"
-    return {
-      // UID estável: o mesmo agendamento é sempre o mesmo evento, então
-      // reagendar move o evento em vez de duplicar.
-      uid: booking.id,
-      start: booking.date,
-      end: addMinutes(booking.date, booking.durationMinutes),
-      updatedAt: booking.updatedAt,
-      summary: `${formatServiceNames(booking.services)} · ${client}`,
-      description: booking.guestPhone
-        ? `Telefone: ${formatPhone(booking.guestPhone)}`
-        : "Sem telefone",
-    }
-  })
+  const events = bookings.map(barberFeedEvent)
 
   const body = buildCalendar({
     name: `Nobre Barbearia · ${barber.name}`,

@@ -31,6 +31,32 @@ export const formatServiceNames = (services: { service: { name: string } }[]) =>
 export const formatBookingEnd = (date: Date, durationMinutes: number) =>
   formatInBarbershopTz(getBookingEnd(date, durationMinutes), "HH:mm")
 
+/** Nome que aparece quando o agendamento não tem nenhum. */
+export const NO_CLIENT_NAME = "Cliente sem nome"
+
+/**
+ * Nome do cliente de um agendamento, como as telas e o feed mostram.
+ *
+ * Regra de sempre: o nome da conta (`user.name`) vence o digitado
+ * (`guestName`), que só existe no agendamento de visitante. A exceção é o
+ * agendamento feito pela conta de um BARBEIRO: ele marca horário para
+ * clientes que não têm conta, então o nome digitado (ou, sem ele, o da
+ * própria conta, gravado pelo `createBooking`) é o que vale.
+ *
+ * `null` quando não há nome: quem chama escolhe o texto (`NO_CLIENT_NAME` no
+ * admin e no feed; nada na página do link).
+ */
+export const bookingClientName = (booking: {
+  guestName: string | null
+  user: { name: string | null; role?: string } | null
+}) => {
+  const typed = booking.guestName?.trim() || null
+  const account = booking.user?.name?.trim() || null
+  return booking.user?.role === "BARBEIRO"
+    ? (typed ?? account)
+    : (account ?? typed)
+}
+
 /** Preço em reais: "R$ 45,00". */
 export const formatPrice = (price: number) =>
   Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(

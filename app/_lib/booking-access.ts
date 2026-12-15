@@ -9,7 +9,7 @@ import {
 } from "./booking-link"
 import { barbershopWhatsAppNumber } from "./booking-share"
 import { calculateBookingTotals } from "./booking-totals"
-import { serviceDisplayOrder } from "./booking-display"
+import { bookingClientName, serviceDisplayOrder } from "./booking-display"
 import { db } from "./prisma"
 
 /**
@@ -71,7 +71,8 @@ export const findBookingByToken = async (
         // Nome histórico: telefone de todo agendamento. Só sai mascarado.
         guestPhone: true,
         userId: true,
-        user: { select: { name: true } },
+        // A role decide qual nome vale (`bookingClientName`); não sai daqui.
+        user: { select: { name: true, role: true } },
         // Só o nome: `calendarToken` é segredo.
         barber: { select: { name: true } },
         services: {
@@ -121,7 +122,7 @@ export const findBookingByToken = async (
       .map(({ service }) => service.name)
       .join(" + "),
     totalPrice,
-    clientName: booking.user?.name ?? booking.guestName ?? null,
+    clientName: bookingClientName(booking),
     phoneTail: maskPhoneTail(booking.guestPhone),
     barberName: booking.barber.name,
     barbershopName: barbershop?.name ?? "Nobre Barbearia",

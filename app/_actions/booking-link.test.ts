@@ -338,6 +338,36 @@ describe("página /agendamento/[token]", () => {
     expect(text).not.toContain(PHONE)
     expect(text).not.toContain("id-secreto-do-agendamento")
   })
+
+  it("agendamento do barbeiro sem telefone: nome digitado, sem telefone", async () => {
+    state.users = { "u-luiz": "Luiz Fernando Teste" }
+    state.userRoles = { "u-luiz": "BARBEIRO" }
+    state.bookings = [
+      booking({ userId: "u-luiz", guestName: "João", guestPhone: null }),
+    ]
+    const view = JSON.stringify(await render(T1))
+    expect(view).toContain('"clientName":"João"')
+    expect(view).toContain('"phoneTail":null')
+    expect(view).not.toMatch(/undefined|Sem telefone/)
+  })
+})
+
+describe("GET /api/agendamento/<token>.ics sem telefone", () => {
+  it("o arquivo sai igual, sem linha de telefone", async () => {
+    state.bookings = [
+      booking({
+        guestPhone: null,
+        date: barbershopDateTime("2099-03-02", "10:00"),
+      }),
+    ]
+    const response = await getIcs(new Request("http://localhost/x"), {
+      params: Promise.resolve({ token: `${T1}.ics` }),
+    })
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).toContain("DTSTART:20990302T130000Z")
+    expect(body).not.toMatch(/null|undefined|Telefone/)
+  })
 })
 
 describe("nenhuma outra action pública devolve o token", () => {

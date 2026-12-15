@@ -148,8 +148,15 @@ const BookingFlow = ({
   const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null)
 
   const isGuest = !data?.user
+  // Conta do barbeiro: nome e telefone opcionais (vazio = nome da conta, sem
+  // telefone). Isto só muda a tela; quem decide é o servidor, pela role da
+  // sessão, em createBooking.
+  const isBarber = data?.user?.role === "BARBEIRO"
+  const showNameField = isGuest || isBarber
   const phoneDigits = normalizePhone(phone)
   const isPhoneValid = isValidPhone(phoneDigits)
+  // Barbeiro pode deixar vazio; preenchido, vale a mesma regra de todos.
+  const isPhoneAccepted = isPhoneValid || (isBarber && phoneDigits === "")
   // Só acusa erro depois que o número parece completo, para não brigar com
   // quem ainda está digitando.
   const showPhoneError = phoneDigits.length >= 10 && !isPhoneValid
@@ -363,7 +370,7 @@ const BookingFlow = ({
       toast.error("Informe seu nome para agendar.")
       return
     }
-    if (!isPhoneValid) {
+    if (!isPhoneAccepted) {
       toast.error("Informe um telefone válido com DDD.")
       return
     }
@@ -378,7 +385,7 @@ const BookingFlow = ({
         barberId: selectedSlot.barberId,
         date: newDate,
         phone: phoneDigits,
-        ...(isGuest && { guestName: guestName.trim() }),
+        ...(showNameField && { guestName: guestName.trim() }),
       })
 
       if (!result.success) {
@@ -415,7 +422,9 @@ const BookingFlow = ({
         barberName: isSingleBarber ? undefined : selectedBarber?.name,
         clientName: isGuest
           ? guestName.trim()
-          : (data?.user?.name ?? undefined),
+          : isBarber
+            ? guestName.trim() || (data?.user?.name ?? undefined)
+            : (data?.user?.name ?? undefined),
       })
       setSelectedDay(undefined)
       setSelectedSlot(undefined)
@@ -645,28 +654,39 @@ const BookingFlow = ({
 
             {selectedSlot && selectedDay && (
               <div className="space-y-3">
-                {isGuest && (
+                {showNameField && (
                   <div className="space-y-1">
-                    <Label htmlFor="guest-name">Nome</Label>
+                    <Label htmlFor="guest-name">
+                      {isBarber ? "Nome (opcional)" : "Nome"}
+                    </Label>
                     <Input
                       id="guest-name"
-                      placeholder="Seu nome"
+                      placeholder={
+                        isBarber
+                          ? (data?.user?.name ?? "Nome do cliente")
+                          : "Seu nome"
+                      }
                       autoComplete="name"
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                     />
                   </div>
                 )}
-                {/* Obrigatório para todos, com ou sem login. */}
+                {/* Obrigatório para todos, com ou sem login; opcional só
+                    para a conta do barbeiro. */}
                 <div className="space-y-1">
-                  <Label htmlFor="booking-phone">Telefone (WhatsApp)</Label>
+                  <Label htmlFor="booking-phone">
+                    {isBarber
+                      ? "Telefone (WhatsApp, opcional)"
+                      : "Telefone (WhatsApp)"}
+                  </Label>
                   <Input
                     id="booking-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel-national"
                     placeholder="(11) 91234-5678"
-                    required
+                    required={!isBarber}
                     aria-invalid={showPhoneError || undefined}
                     aria-describedby={
                       showPhoneError ? "booking-phone-error" : undefined
@@ -705,7 +725,7 @@ const BookingFlow = ({
                 !selectedSlot ||
                 !selectedDay ||
                 (isGuest && !guestName.trim()) ||
-                !isPhoneValid
+                !isPhoneAccepted
               }
             >
               {isSubmitting ? "Agendando…" : "Confirmar"}

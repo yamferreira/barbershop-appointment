@@ -17,6 +17,10 @@ export const getLastBookingPhone = async () => {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return null
+  // A conta do barbeiro agenda para clientes diferentes: o último número dela
+  // é o do cliente anterior, e o campo dele é opcional. Pré-preencher faria
+  // gravar o telefone de outra pessoa sem ninguém ter digitado.
+  if (session.user.role === "BARBEIRO") return null
 
   const booking = await db.booking.findFirst({
     where: { userId, guestPhone: { not: null } },

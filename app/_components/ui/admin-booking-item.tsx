@@ -9,6 +9,8 @@ import type {
 import {
   formatBookingEnd,
   formatServiceNames,
+  bookingClientName,
+  NO_CLIENT_NAME,
 } from "@/app/_lib/booking-display"
 import { Card, CardContent } from "./card"
 import { Badge } from "./badge"
@@ -63,7 +65,7 @@ const AdminBookingItem = ({
             {statusLabel[booking.status]}
           </Badge>
           <p className="font-semibold">
-            {booking.user?.name ?? booking.guestName ?? "Cliente sem nome"}
+            {bookingClientName(booking) ?? NO_CLIENT_NAME}
           </p>
           <BookingPhone phone={booking.guestPhone} />
           <p className="text-muted-foreground text-sm">
