@@ -135,18 +135,42 @@ describe("createBooking: regras que não podem enfraquecer", () => {
     ...overrides,
   })
 
-  it(`visitante: limite de ${MAX_ACTIVE_BOOKINGS_GUEST} agendamento futuro por telefone`, async () => {
-    state.bookings = [existing("10:00", { barberId: "th" })]
-    const result = await book("15:00")
+  it(`visitante: limite de ${MAX_ACTIVE_BOOKINGS_GUEST} pelos links do aparelho, nunca pelo telefone`, async () => {
+    state.bookings = [
+      existing("10:00", { barberId: "th", accessToken: "t".repeat(43) }),
+    ]
+    // Mesmo telefone, sem o link: passa (o telefone não conta).
+    expect(await book("15:00")).toMatchObject({ success: true })
+    // Com o link do aparelho: recusa.
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "16:00"),
+      guestName: "Cliente Teste",
+      phone: "11988887777",
+      deviceTokens: ["t".repeat(43)],
+    })
     expect(result).toMatchObject({ success: false, code: "BOOKING_LIMIT" })
-    expect(state.bookings).toHaveLength(1)
+    expect(state.bookings).toHaveLength(2)
   })
 
   it("agendamento cancelado não conta no limite", async () => {
     state.bookings = [
-      existing("10:00", { barberId: "th", status: "CANCELADO" }),
+      existing("10:00", {
+        barberId: "th",
+        status: "CANCELADO",
+        accessToken: "t".repeat(43),
+      }),
     ]
-    expect(await book("15:00")).toMatchObject({ success: true })
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "15:00"),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+      deviceTokens: ["t".repeat(43)],
+    })
+    expect(result).toMatchObject({ success: true })
   })
 
   it("recusa data passada, sem ir à transação", async () => {
@@ -261,17 +285,35 @@ describe("createBooking: idas ao banco", () => {
     expect(outside).toHaveLength(10)
     expect(metrics.rounds).toBe(2)
 
-    // A transação não mudou: travas, limite, trava da agenda, checagem final
-    // e gravação, nessa ordem.
+    // Travas, limite, trava da agenda, checagem final e gravação, nessa
+    // ordem. Visitante sem link no aparelho: nada a contar (o telefone não
+    // conta para visitante), então a contagem não vai ao banco.
     expect(metrics.transactions).toBe(1)
     expect(inside).toEqual([
       "tx:$executeRaw",
-      "tx:booking.count",
       "tx:$executeRaw",
       "tx:booking.findMany",
       "tx:timeBlock.findMany",
       "tx:specialHours.findMany",
       "tx:booking.create",
+    ])
+  })
+
+  it("visitante com link no aparelho: a contagem entra depois da trava", async () => {
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "10:00"),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+      deviceTokens: ["t".repeat(43)],
+    })
+    expect(result).toMatchObject({ success: true })
+    const inside = metrics.calls.filter((call) => call.startsWith("tx:"))
+    expect(inside.slice(0, 3)).toEqual([
+      "tx:$executeRaw",
+      "tx:booking.count",
+      "tx:$executeRaw",
     ])
   })
 })

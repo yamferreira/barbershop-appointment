@@ -105,10 +105,28 @@ describe("visitante", () => {
     expect(await book("10:00")).toMatchObject({ success: true })
   })
 
-  it("com 1 pelo telefone: recusa com o convite para entrar", async () => {
-    state.bookings = existingMany(MAX_ACTIVE_BOOKINGS_GUEST)
-    const result = await book("10:00")
-    expect(result).toEqual({
+  it("telefone que já tem agendamento de outra pessoa NÃO recusa", async () => {
+    // Agendamentos com este número, de visitante e de conta de cliente: o
+    // visitante nunca é contado pelo telefone.
+    state.bookings = [
+      ...existingMany(2),
+      existing("de-conta", {
+        userId: "u-cliente",
+        date: barbershopDateTime(DAY, "18:00"),
+      }),
+    ]
+    expect(await book("10:00")).toMatchObject({ success: true })
+  })
+
+  it("com o link do aparelho, o 2º é recusado com o convite para entrar", async () => {
+    const first = await book("10:00")
+    if (!first.success) throw new Error("o 1º devia agendar")
+    // O aparelho guardou o link do 1º e manda junto (outro telefone, até).
+    const second = await book("11:00", {
+      phone: OTHER_PHONE,
+      deviceTokens: [first.accessToken],
+    })
+    expect(second).toEqual({
       success: false,
       code: "BOOKING_LIMIT",
       message: GUEST_BOOKING_LIMIT_MESSAGE,
@@ -117,12 +135,30 @@ describe("visitante", () => {
     expect(state.bookings).toHaveLength(MAX_ACTIVE_BOOKINGS_GUEST)
   })
 
-  it("o primeiro agenda e o segundo, logo depois, é recusado", async () => {
-    expect(await book("10:00")).toMatchObject({ success: true })
-    expect(await book("11:00")).toMatchObject({
-      success: false,
-      code: "BOOKING_LIMIT",
+  it("a recusa não diz nada sobre o telefone digitado", async () => {
+    // O mesmo aparelho no limite, uma vez com um número que tem agendamentos
+    // e outra com um que não tem: a resposta é idêntica e não cita número.
+    const atLimit = (guestPhone: string) => [
+      existing("aparelho", {
+        guestPhone: OTHER_PHONE,
+        accessToken: token("a"),
+        date: barbershopDateTime(DAY, "18:00"),
+      }),
+      ...existingMany(3, { guestPhone }),
+    ]
+    state.bookings = atLimit(PHONE)
+    const withBookings = await book("10:00", { deviceTokens: [token("a")] })
+    resetFakeDb()
+    state.bookings = atLimit("11977776666")
+    const withoutBookings = await book("10:00", {
+      deviceTokens: [token("a")],
     })
+
+    expect(withBookings).toEqual(withoutBookings)
+    const text = JSON.stringify(withBookings)
+    expect(text).not.toContain(PHONE)
+    expect(text).not.toContain("91234")
+    expect(text).not.toMatch(/telefone|número/i)
   })
 
   it("com 1 lembrado pelo aparelho, mesmo com outro telefone: recusa", async () => {
@@ -169,12 +205,17 @@ describe("visitante", () => {
     }
   })
 
-  it("cancelado e passado não contam", async () => {
+  it("link de agendamento cancelado ou passado não conta", async () => {
     state.bookings = [
-      existing("e-1", { status: "CANCELADO" }),
-      existing("e-2", { date: new Date(Date.now() - 60 * 60_000) }),
+      existing("e-1", { status: "CANCELADO", accessToken: token("a") }),
+      existing("e-2", {
+        date: new Date(Date.now() - 60 * 60_000),
+        accessToken: token("b"),
+      }),
     ]
-    expect(await book("10:00")).toMatchObject({ success: true })
+    expect(
+      await book("10:00", { deviceTokens: [token("a"), token("b")] }),
+    ).toMatchObject({ success: true })
   })
 
   it("o que um barbeiro marcou para este telefone não conta", async () => {

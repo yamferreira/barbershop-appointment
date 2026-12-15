@@ -42,11 +42,10 @@ interface CreateBookingParams {
    */
   phone?: string
   /**
-   * Links (tokens) de agendamento que o aparelho guarda. Só servem para o
-   * limite do visitante: cada um que ainda é de visitante, futuro e não
-   * cancelado conta como um agendamento. Vem do navegador, então só pode
-   * AUMENTAR a contagem: quem não manda (ou limpa o aparelho) cai no limite
-   * por telefone, que continua valendo.
+   * Links (tokens) de agendamento que o aparelho guarda. Cada um que ainda é
+   * de visitante, futuro e não cancelado conta como um agendamento. Para o
+   * visitante é a ÚNICA contagem (nada por telefone). Vem do navegador, então
+   * só pode AUMENTAR a contagem: quem não manda, ou limpa o aparelho, passa.
    */
   deviceTokens?: string[]
 }
@@ -259,9 +258,14 @@ export const createBooking = async (params: CreateBookingParams) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(2, hashtext(${userId}))`
         }
 
-        // Conta pelo telefone, pela conta (logado) e pelos links do aparelho
+        // Logado: conta pelo telefone, pela conta e pelos links do aparelho
         // (só os que ainda são de visitante). Trocar de número não libera
         // vagas da conta, e o mesmo número em outra conta também conta.
+        //
+        // Visitante: SÓ pelos links do aparelho. Nada por telefone, para a
+        // recusa nunca revelar que um número digitado tem agendamento (quem
+        // digita o número de outra pessoa não descobre nada). Sem link, não há
+        // o que contar.
         //
         // O que uma conta de BARBEIRO marcou não entra por telefone: o
         // limite existe para o fluxo público, e o barbeiro marca para o
@@ -271,22 +275,33 @@ export const createBooking = async (params: CreateBookingParams) => {
         // Aqui sempre há telefone (só o barbeiro agenda sem, e ele nem chega
         // aqui): nada de `guestPhone: null`, que casaria com todo agendamento
         // sem número.
-        const activeCount = await tx.booking.count({
-          where: {
-            date: { gt: new Date() },
-            status: { not: "CANCELADO" },
-            OR: [
-              {
-                guestPhone: phone,
-                OR: [{ userId: null }, { user: { role: { not: "BARBEIRO" } } }],
-              },
-              ...(userId ? [{ userId }] : []),
-              ...(deviceTokens.length > 0
-                ? [{ accessToken: { in: deviceTokens }, userId: null }]
-                : []),
-            ],
-          },
-        })
+        const countBy = [
+          ...(userId
+            ? [
+                {
+                  guestPhone: phone,
+                  OR: [
+                    { userId: null },
+                    { user: { role: { not: "BARBEIRO" as const } } },
+                  ],
+                },
+                { userId },
+              ]
+            : []),
+          ...(deviceTokens.length > 0
+            ? [{ accessToken: { in: deviceTokens }, userId: null }]
+            : []),
+        ]
+        const activeCount =
+          countBy.length === 0
+            ? 0
+            : await tx.booking.count({
+                where: {
+                  date: { gt: new Date() },
+                  status: { not: "CANCELADO" },
+                  OR: countBy,
+                },
+              })
         const limit = userId
           ? MAX_ACTIVE_BOOKINGS_USER
           : MAX_ACTIVE_BOOKINGS_GUEST

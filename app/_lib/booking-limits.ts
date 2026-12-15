@@ -5,9 +5,9 @@
  * para o navegador poder importar.
  *
  * - Visitante (sem login): 1. É um incentivo para entrar com o Google, não
- *   uma proteção contra abuso: o visitante é reconhecido pelo telefone e
- *   pelos links que o aparelho guarda, e trocar de número ou limpar o
- *   navegador passa por cima.
+ *   uma proteção contra abuso: o visitante é reconhecido SÓ pelos links que o
+ *   aparelho guarda (nunca pelo telefone, para a recusa não revelar que um
+ *   número tem agendamento), e limpar o navegador passa por cima.
  * - Conta de CLIENTE: 4.
  * - Conta de BARBEIRO: sem limite (marca horário para os clientes). E o que
  *   ele marca não conta no limite de ninguém.
