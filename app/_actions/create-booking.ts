@@ -3,9 +3,15 @@
 import { revalidatePath } from "next/cache"
 import { Prisma } from "../generated/prisma"
 import { findBlockForBarber } from "../_lib/blocked-dates"
-import { formatPhone, isValidPhone, normalizePhone } from "../_lib/phone"
+import { isValidPhone, normalizePhone } from "../_lib/phone"
 import { db } from "../_lib/prisma"
-import { MAX_ACTIVE_BOOKINGS_PER_PHONE } from "../_lib/schedule"
+import {
+  GUEST_BOOKING_LIMIT_MESSAGE,
+  MAX_ACTIVE_BOOKINGS_GUEST,
+  MAX_ACTIVE_BOOKINGS_USER,
+  USER_BOOKING_LIMIT_MESSAGE,
+} from "../_lib/booking-limits"
+import { isBookingAccessToken, MAX_GUEST_TOKENS } from "../_lib/booking-link"
 import {
   checkBookableSlot,
   lockBarberDay,
@@ -16,28 +22,6 @@ import { calculateBookingTotals } from "../_lib/booking-totals"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
 import { generateBookingAccessToken } from "../_lib/booking-token"
-
-/**
- * Mensagem de limite conforme quem pede. Convidado não tem tela de
- * agendamentos para cancelar, então o caminho é a barbearia; logado pode
- * cancelar um pelo menu. O telefone da barbearia entra quando existe.
- *
- * Fica local porque arquivo "use server" só pode exportar funções async.
- */
-const getBookingLimitMessage = async (isLoggedIn: boolean) => {
-  const barbershop = await db.barbershop.findFirst({ select: { phone: true } })
-  const barbershopPhone = barbershop?.phone.find((p) => p.trim())
-  const contact = barbershopPhone
-    ? ` Telefone: ${formatPhone(barbershopPhone)}.`
-    : ""
-
-  if (isLoggedIn) {
-    // O link do menu se chama "Agendamentos" (sidebar-sheet), é por esse
-    // nome que o cliente vai procurar.
-    return `Você já tem ${MAX_ACTIVE_BOOKINGS_PER_PHONE} agendamentos futuros. Para marcar outro, cancele um em Agendamentos, no menu, ou fale com a barbearia.${contact}`
-  }
-  return `Este telefone já tem ${MAX_ACTIVE_BOOKINGS_PER_PHONE} agendamentos futuros. Para marcar outro, fale com a barbearia.${contact}`
-}
 
 /** Erro de negócio que aborta a transação sem virar exceção para o client. */
 class BookingLimitReached extends Error {}
@@ -57,6 +41,14 @@ interface CreateBookingParams {
    * logado, que pode deixar vazio (aí nenhum telefone é gravado).
    */
   phone?: string
+  /**
+   * Links (tokens) de agendamento que o aparelho guarda. Só servem para o
+   * limite do visitante: cada um que ainda é de visitante, futuro e não
+   * cancelado conta como um agendamento. Vem do navegador, então só pode
+   * AUMENTAR a contagem: quem não manda (ou limpa o aparelho) cai no limite
+   * por telefone, que continua valendo.
+   */
+  deviceTokens?: string[]
 }
 
 /**
@@ -83,6 +75,13 @@ export const createBooking = async (params: CreateBookingParams) => {
     : []
   const barberId =
     typeof params.barberId === "string" ? params.barberId : undefined
+  // Lista maior que a do aparelho, ou que não seja lista, é ignorada inteira;
+  // token fora do formato, também. Nunca recusa o agendamento por isso.
+  const deviceTokens =
+    Array.isArray(params.deviceTokens) &&
+    params.deviceTokens.length <= MAX_GUEST_TOKENS
+      ? [...new Set(params.deviceTokens.filter(isBookingAccessToken))]
+      : []
 
   // Leituras independentes entre si, numa rodada só (antes eram seis idas em
   // sequência). Cada uma só roda se a entrada dela é válida; os resultados são
@@ -253,31 +252,47 @@ export const createBooking = async (params: CreateBookingParams) => {
     // 2 = conta. A ordem é sempre telefone e depois conta, então duas
     // transações nunca esperam uma pela outra em ciclo.
     await db.$transaction(async (tx) => {
-      // Sem telefone (só o barbeiro chega aqui assim) não há o que travar nem
-      // contar por número: a conta, logo abaixo, continua valendo.
-      if (!skipPhone) {
+      // Conta de barbeiro não tem limite: nada a travar nem contar.
+      if (!isBarberAccount) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1, hashtext(${phone}))`
-      }
-      if (userId) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(2, hashtext(${userId}))`
-      }
+        if (userId) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(2, hashtext(${userId}))`
+        }
 
-      // Logado conta pelo telefone OU pela conta: trocar de número não
-      // libera mais vagas, e o mesmo número em outra conta também conta.
-      // Sem telefone o filtro por número sai inteiro: `guestPhone: null`
-      // casaria com todo agendamento sem número, de qualquer pessoa.
-      const activeCount = await tx.booking.count({
-        where: {
-          date: { gt: new Date() },
-          status: { not: "CANCELADO" },
-          OR: [
-            ...(skipPhone ? [] : [{ guestPhone: phone }]),
-            ...(userId ? [{ userId }] : []),
-          ],
-        },
-      })
-      if (activeCount >= MAX_ACTIVE_BOOKINGS_PER_PHONE) {
-        throw new BookingLimitReached()
+        // Conta pelo telefone, pela conta (logado) e pelos links do aparelho
+        // (só os que ainda são de visitante). Trocar de número não libera
+        // vagas da conta, e o mesmo número em outra conta também conta.
+        //
+        // O que uma conta de BARBEIRO marcou não entra por telefone: o
+        // limite existe para o fluxo público, e o barbeiro marca para o
+        // cliente. Pelas outras duas vias já não entraria (o dono é o
+        // barbeiro). A role lida é a atual do dono, não a da época.
+        //
+        // Aqui sempre há telefone (só o barbeiro agenda sem, e ele nem chega
+        // aqui): nada de `guestPhone: null`, que casaria com todo agendamento
+        // sem número.
+        const activeCount = await tx.booking.count({
+          where: {
+            date: { gt: new Date() },
+            status: { not: "CANCELADO" },
+            OR: [
+              {
+                guestPhone: phone,
+                OR: [{ userId: null }, { user: { role: { not: "BARBEIRO" } } }],
+              },
+              ...(userId ? [{ userId }] : []),
+              ...(deviceTokens.length > 0
+                ? [{ accessToken: { in: deviceTokens }, userId: null }]
+                : []),
+            ],
+          },
+        })
+        const limit = userId
+          ? MAX_ACTIVE_BOOKINGS_USER
+          : MAX_ACTIVE_BOOKINGS_GUEST
+        if (activeCount >= limit) {
+          throw new BookingLimitReached()
+        }
       }
 
       // Agenda do barbeiro no dia: trava e checa de novo, com o mesmo `tx`.
@@ -321,11 +336,21 @@ export const createBooking = async (params: CreateBookingParams) => {
       return slotUnavailable(error.message)
     }
     if (error instanceof BookingLimitReached) {
-      return {
-        success: false as const,
-        code: "BOOKING_LIMIT" as const,
-        message: await getBookingLimitMessage(Boolean(userId)),
-      }
+      // Visitante: o convite para entrar com o Google (a tela mostra o
+      // botão quando `suggestLogin` vem). Logado: mensagem neutra.
+      return userId
+        ? {
+            success: false as const,
+            code: "BOOKING_LIMIT" as const,
+            message: USER_BOOKING_LIMIT_MESSAGE,
+            suggestLogin: false,
+          }
+        : {
+            success: false as const,
+            code: "BOOKING_LIMIT" as const,
+            message: GUEST_BOOKING_LIMIT_MESSAGE,
+            suggestLogin: true,
+          }
     }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
