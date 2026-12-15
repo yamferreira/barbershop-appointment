@@ -87,7 +87,10 @@ interface BookingWhere {
   accessToken?: string | { in: string[] }
   userId?: UserIdFilter
   // `guestPhone: null` casa com NULL, como no Prisma.
-  OR?: { guestPhone?: string | null; userId?: UserIdFilter }[]
+  guestPhone?: string | null
+  /** Filtro pela relação `user`: agendamento sem dono nunca casa. */
+  user?: { role?: { not?: string } }
+  OR?: BookingWhere[]
 }
 
 export interface FakeBlockedDate {
@@ -199,7 +202,20 @@ const matchesAccessToken = (
       ? token === filter
       : token != null && filter.in.includes(token)
 
-const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
+/** Como o Prisma: relação nula não casa com filtro da relação. */
+const matchesUserRelation = (
+  booking: FakeBooking,
+  filter: NonNullable<BookingWhere["user"]>,
+) => {
+  if (!booking.userId) return false
+  const role = state.userRoles[booking.userId] ?? "CLIENTE"
+  return filter.role?.not === undefined || role !== filter.role.not
+}
+
+const matchesBooking = (
+  booking: FakeBooking,
+  where: BookingWhere = {},
+): boolean =>
   (where.barberId === undefined || booking.barberId === where.barberId) &&
   matchesAccessToken(booking.accessToken, where.accessToken) &&
   matchesUserId(booking.userId, where.userId) &&
@@ -211,14 +227,11 @@ const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
   (typeof where.id !== "object" ||
     where.id.not === undefined ||
     booking.id !== where.id.not) &&
+  (where.guestPhone === undefined ||
+    (booking.guestPhone ?? null) === where.guestPhone) &&
+  (where.user === undefined || matchesUserRelation(booking, where.user)) &&
   (where.OR === undefined ||
-    where.OR.some(
-      (condition) =>
-        (condition.guestPhone !== undefined &&
-          (booking.guestPhone ?? null) === condition.guestPhone) ||
-        (condition.userId !== undefined &&
-          matchesUserId(booking.userId, condition.userId)),
-    ))
+    where.OR.some((condition) => matchesBooking(booking, condition)))
 
 /**
  * A linha com as relações que as consultas por token leem (`user`, `barber`,

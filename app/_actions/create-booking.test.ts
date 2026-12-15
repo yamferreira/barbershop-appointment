@@ -8,6 +8,7 @@ import {
 } from "../_test/fake-db"
 import { barbershopDateTime } from "../_lib/timezone"
 import { BOOKING_TOKEN_PATTERN } from "../_lib/booking-link"
+import { MAX_ACTIVE_BOOKINGS_GUEST } from "../_lib/booking-limits"
 
 // `createBooking` de ponta a ponta, com o banco falso em memória: nada aqui
 // toca o Postgres. Roda nos dois fusos (`npm test`).
@@ -38,13 +39,18 @@ const LUNCH: FakeTimeBlock = {
   barberId: null,
 }
 
-const book = (time: string, serviceIds = ["corte"], barberId = "luiz") =>
+const book = (
+  time: string,
+  serviceIds = ["corte"],
+  barberId = "luiz",
+  phone = "11912345678",
+) =>
   createBooking({
     serviceIds,
     barberId,
     date: barbershopDateTime(DAY, time),
     guestName: "Cliente Teste",
-    phone: "11912345678",
+    phone,
   })
 
 beforeEach(() => {
@@ -85,7 +91,11 @@ describe("createBooking com almoço 12:00–13:00", () => {
   it("bloqueio só de outro barbeiro não atrapalha", async () => {
     state.timeBlocks = [{ ...LUNCH, barberId: "th" }]
     expect((await book("12:00", ["corte"], "luiz")).success).toBe(true)
-    expect((await book("12:00", ["corte"], "th")).success).toBe(false)
+    // Outro telefone: a recusa tem de ser pelo bloqueio, não pelo limite.
+    expect(await book("12:00", ["corte"], "th", "11988887777")).toMatchObject({
+      success: false,
+      code: "SLOT_UNAVAILABLE",
+    })
   })
 
   it("bloqueio inativo não atrapalha", async () => {
@@ -125,21 +135,15 @@ describe("createBooking: regras que não podem enfraquecer", () => {
     ...overrides,
   })
 
-  it("limite de 3 agendamentos futuros por telefone", async () => {
-    state.bookings = [
-      existing("09:00"),
-      existing("09:30"),
-      existing("10:00", { barberId: "th" }),
-    ]
+  it(`visitante: limite de ${MAX_ACTIVE_BOOKINGS_GUEST} agendamento futuro por telefone`, async () => {
+    state.bookings = [existing("10:00", { barberId: "th" })]
     const result = await book("15:00")
     expect(result).toMatchObject({ success: false, code: "BOOKING_LIMIT" })
-    expect(state.bookings).toHaveLength(3)
+    expect(state.bookings).toHaveLength(1)
   })
 
   it("agendamento cancelado não conta no limite", async () => {
     state.bookings = [
-      existing("09:00"),
-      existing("09:30"),
       existing("10:00", { barberId: "th", status: "CANCELADO" }),
     ]
     expect(await book("15:00")).toMatchObject({ success: true })
@@ -274,8 +278,9 @@ describe("createBooking: idas ao banco", () => {
 
 describe("createBooking: link privado (accessToken)", () => {
   it("gera um token novo por agendamento, grava e devolve só a quem criou", async () => {
+    // Telefones diferentes: o visitante tem limite de 1 agendamento.
     const first = await book("10:00")
-    const second = await book("11:00")
+    const second = await book("11:00", ["corte"], "luiz", "11988887777")
     if (!first.success || !second.success) throw new Error("devia agendar")
 
     expect(first.accessToken).toMatch(BOOKING_TOKEN_PATTERN)

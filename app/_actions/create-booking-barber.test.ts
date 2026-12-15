@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resetFakeDb, state, type FakeBooking } from "../_test/fake-db"
 import { barbershopDateTime } from "../_lib/timezone"
 import { bookingClientName } from "../_lib/booking-display"
+import { MAX_ACTIVE_BOOKINGS_USER } from "../_lib/booking-limits"
 
 // Nome e telefone opcionais só para a conta do BARBEIRO, conferido pela role
 // da sessão. Banco falso em memória: nada aqui toca o Postgres. Roda nos dois
@@ -119,10 +120,11 @@ describe("createBooking: conta do BARBEIRO", () => {
     expect(state.bookings[0].guestName ?? null).toBeNull()
   })
 
-  it("sem telefone, não trava nem conta por número", async () => {
+  it("não trava nem conta (sem limite)", async () => {
     await book({})
     // Só as travas de conta e da agenda do dia; nenhuma de telefone.
-    expect(state.log.filter((entry) => entry === "lock:other")).toHaveLength(1)
+    // Barbeiro não tem limite: nenhuma trava de telefone nem de conta.
+    expect(state.log.filter((entry) => entry === "lock:other")).toHaveLength(0)
   })
 
   it("sem telefone, agendamentos sem número de outras pessoas não contam no limite", async () => {
@@ -139,7 +141,7 @@ describe("createBooking: conta do BARBEIRO", () => {
     expect(await book({})).toMatchObject({ success: true })
   })
 
-  it("o limite atual de 3 por conta continua valendo para o barbeiro", async () => {
+  it(`sem limite: agenda mesmo com mais de ${MAX_ACTIVE_BOOKINGS_USER} futuros na conta`, async () => {
     const mine = (time: string): FakeBooking => ({
       id: `m-${time}`,
       barberId: "th",
@@ -149,11 +151,12 @@ describe("createBooking: conta do BARBEIRO", () => {
       guestPhone: null,
       userId: "u-luiz",
     })
-    state.bookings = [mine("09:00"), mine("09:30"), mine("11:00")]
-    expect(await book({})).toMatchObject({
-      success: false,
-      code: "BOOKING_LIMIT",
+    state.bookings = ["09:00", "09:30", "11:00", "11:30", "13:00"].map(mine)
+    expect(await book({})).toMatchObject({ success: true })
+    expect(await book({ phone: PHONE }, "15:00")).toMatchObject({
+      success: true,
     })
+    expect(state.bookings).toHaveLength(7)
   })
 })
 
