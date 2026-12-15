@@ -8,6 +8,7 @@ import {
 } from "../_test/fake-db"
 import { barbershopDateTime } from "../_lib/timezone"
 import { BOOKING_TOKEN_PATTERN } from "../_lib/booking-link"
+import { MAX_ACTIVE_BOOKINGS_GUEST } from "../_lib/booking-limits"
 
 // `createBooking` de ponta a ponta, com o banco falso em memória: nada aqui
 // toca o Postgres. Roda nos dois fusos (`npm test`).
@@ -38,13 +39,18 @@ const LUNCH: FakeTimeBlock = {
   barberId: null,
 }
 
-const book = (time: string, serviceIds = ["corte"], barberId = "luiz") =>
+const book = (
+  time: string,
+  serviceIds = ["corte"],
+  barberId = "luiz",
+  phone = "11912345678",
+) =>
   createBooking({
     serviceIds,
     barberId,
     date: barbershopDateTime(DAY, time),
     guestName: "Cliente Teste",
-    phone: "11912345678",
+    phone,
   })
 
 beforeEach(() => {
@@ -85,7 +91,11 @@ describe("createBooking com almoço 12:00–13:00", () => {
   it("bloqueio só de outro barbeiro não atrapalha", async () => {
     state.timeBlocks = [{ ...LUNCH, barberId: "th" }]
     expect((await book("12:00", ["corte"], "luiz")).success).toBe(true)
-    expect((await book("12:00", ["corte"], "th")).success).toBe(false)
+    // Outro telefone: a recusa tem de ser pelo bloqueio, não pelo limite.
+    expect(await book("12:00", ["corte"], "th", "11988887777")).toMatchObject({
+      success: false,
+      code: "SLOT_UNAVAILABLE",
+    })
   })
 
   it("bloqueio inativo não atrapalha", async () => {
@@ -125,24 +135,42 @@ describe("createBooking: regras que não podem enfraquecer", () => {
     ...overrides,
   })
 
-  it("limite de 3 agendamentos futuros por telefone", async () => {
+  it(`visitante: limite de ${MAX_ACTIVE_BOOKINGS_GUEST} pelos links do aparelho, nunca pelo telefone`, async () => {
     state.bookings = [
-      existing("09:00"),
-      existing("09:30"),
-      existing("10:00", { barberId: "th" }),
+      existing("10:00", { barberId: "th", accessToken: "t".repeat(43) }),
     ]
-    const result = await book("15:00")
+    // Mesmo telefone, sem o link: passa (o telefone não conta).
+    expect(await book("15:00")).toMatchObject({ success: true })
+    // Com o link do aparelho: recusa.
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "16:00"),
+      guestName: "Cliente Teste",
+      phone: "11988887777",
+      deviceTokens: ["t".repeat(43)],
+    })
     expect(result).toMatchObject({ success: false, code: "BOOKING_LIMIT" })
-    expect(state.bookings).toHaveLength(3)
+    expect(state.bookings).toHaveLength(2)
   })
 
   it("agendamento cancelado não conta no limite", async () => {
     state.bookings = [
-      existing("09:00"),
-      existing("09:30"),
-      existing("10:00", { barberId: "th", status: "CANCELADO" }),
+      existing("10:00", {
+        barberId: "th",
+        status: "CANCELADO",
+        accessToken: "t".repeat(43),
+      }),
     ]
-    expect(await book("15:00")).toMatchObject({ success: true })
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "15:00"),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+      deviceTokens: ["t".repeat(43)],
+    })
+    expect(result).toMatchObject({ success: true })
   })
 
   it("recusa data passada, sem ir à transação", async () => {
@@ -257,12 +285,12 @@ describe("createBooking: idas ao banco", () => {
     expect(outside).toHaveLength(10)
     expect(metrics.rounds).toBe(2)
 
-    // A transação não mudou: travas, limite, trava da agenda, checagem final
-    // e gravação, nessa ordem.
+    // Travas, limite, trava da agenda, checagem final e gravação, nessa
+    // ordem. Visitante sem link no aparelho: nada a contar (o telefone não
+    // conta para visitante), então a contagem não vai ao banco.
     expect(metrics.transactions).toBe(1)
     expect(inside).toEqual([
       "tx:$executeRaw",
-      "tx:booking.count",
       "tx:$executeRaw",
       "tx:booking.findMany",
       "tx:timeBlock.findMany",
@@ -270,12 +298,31 @@ describe("createBooking: idas ao banco", () => {
       "tx:booking.create",
     ])
   })
+
+  it("visitante com link no aparelho: a contagem entra depois da trava", async () => {
+    const result = await createBooking({
+      serviceIds: ["corte"],
+      barberId: "luiz",
+      date: barbershopDateTime(DAY, "10:00"),
+      guestName: "Cliente Teste",
+      phone: "11912345678",
+      deviceTokens: ["t".repeat(43)],
+    })
+    expect(result).toMatchObject({ success: true })
+    const inside = metrics.calls.filter((call) => call.startsWith("tx:"))
+    expect(inside.slice(0, 3)).toEqual([
+      "tx:$executeRaw",
+      "tx:booking.count",
+      "tx:$executeRaw",
+    ])
+  })
 })
 
 describe("createBooking: link privado (accessToken)", () => {
   it("gera um token novo por agendamento, grava e devolve só a quem criou", async () => {
+    // Telefones diferentes: o visitante tem limite de 1 agendamento.
     const first = await book("10:00")
-    const second = await book("11:00")
+    const second = await book("11:00", ["corte"], "luiz", "11988887777")
     if (!first.success || !second.success) throw new Error("devia agendar")
 
     expect(first.accessToken).toMatch(BOOKING_TOKEN_PATTERN)

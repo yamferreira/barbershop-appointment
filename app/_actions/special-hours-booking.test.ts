@@ -81,13 +81,16 @@ const SUNDAY = special({
   closeMinute: 14 * 60,
 })
 
+// Um telefone por tentativa: aqui o assunto é o horário, não o limite de
+// agendamentos do visitante.
+let phoneSeq = 0
 const book = (day: string, time: string, barberId = "luiz") =>
   createBooking({
     serviceIds: ["corte"],
     barberId,
     date: barbershopDateTime(day, time),
     guestName: "Cliente Teste",
-    phone: "11912345678",
+    phone: `119${String(10_000_000 + ++phoneSeq)}`,
   })
 
 beforeEach(() => {
