@@ -17,7 +17,7 @@ export interface FakeBooking {
   durationMinutes: number
   status: "CONFIRMADO" | "CONCLUIDO" | "CANCELADO"
   guestName?: string
-  guestPhone?: string
+  guestPhone?: string | null
   userId?: string | null
   /** Link privado (`Booking.accessToken`). */
   accessToken?: string | null
@@ -86,7 +86,8 @@ interface BookingWhere {
   id?: string | { not?: string }
   accessToken?: string | { in: string[] }
   userId?: UserIdFilter
-  OR?: { guestPhone?: string; userId?: UserIdFilter }[]
+  // `guestPhone: null` casa com NULL, como no Prisma.
+  OR?: { guestPhone?: string | null; userId?: UserIdFilter }[]
 }
 
 export interface FakeBlockedDate {
@@ -143,6 +144,8 @@ export const state = {
   },
   /** Nome de cada usuário, para `booking.user.name`. */
   users: {} as Record<string, string>,
+  /** Role de cada usuário, para `booking.user.role`; sem entrada, CLIENTE. */
+  userRoles: {} as Record<string, "CLIENTE" | "BARBEIRO">,
   log: [] as string[],
 }
 
@@ -154,6 +157,7 @@ export const resetFakeDb = () => {
     phone: [],
   }
   state.users = {}
+  state.userRoles = {}
   state.blockedDates = []
   metrics.calls = []
   metrics.rounds = 0
@@ -211,7 +215,7 @@ const matchesBooking = (booking: FakeBooking, where: BookingWhere = {}) =>
     where.OR.some(
       (condition) =>
         (condition.guestPhone !== undefined &&
-          booking.guestPhone === condition.guestPhone) ||
+          (booking.guestPhone ?? null) === condition.guestPhone) ||
         (condition.userId !== undefined &&
           matchesUserId(booking.userId, condition.userId)),
     ))
@@ -228,7 +232,10 @@ const withRelations = (booking: FakeBooking) => ({
   guestPhone: booking.guestPhone ?? null,
   updatedAt: booking.updatedAt ?? booking.date,
   user: booking.userId
-    ? { name: state.users[booking.userId] ?? "Usuário" }
+    ? {
+        name: state.users[booking.userId] ?? "Usuário",
+        role: state.userRoles[booking.userId] ?? "CLIENTE",
+      }
     : null,
   barber: { name: BARBER_NAMES[booking.barberId] ?? "?" },
   services: (booking.serviceIds ?? ["corte"]).map((id) => ({
