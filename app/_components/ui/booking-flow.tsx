@@ -39,12 +39,25 @@ import {
 } from "@/app/_lib/occupancy"
 import {
   barbershopDateTime,
+  calendarDayFromKey,
   calendarDayKey,
   getBarbershopTodayKey,
 } from "@/app/_lib/timezone"
 import { cn } from "@/app/_lib/utils"
 import { formatPrice } from "@/app/_lib/booking-display"
-import { rememberGuestToken } from "@/app/_lib/guest-bookings-storage"
+import {
+  GUEST_BOOKINGS_CHANGED,
+  readGuestTokens,
+  rememberGuestToken,
+} from "@/app/_lib/guest-bookings-storage"
+import { getGuestBookings } from "@/app/_actions/get-guest-bookings"
+import { MAX_ACTIVE_BOOKINGS_GUEST } from "@/app/_lib/booking-limits"
+import {
+  type BookingDraft,
+  saveBookingDraft,
+  takeBookingDraft,
+} from "@/app/_lib/booking-draft"
+import BookingLoginNotice from "./booking-login-notice"
 import { toast } from "sonner"
 import BookingConfirmation, {
   type ConfirmationBarbershop,
@@ -106,7 +119,8 @@ const BookingFlow = ({
   defaultPhone,
   schedule,
 }: BookingFlowProps) => {
-  const { data } = useSession()
+  const { data, status: sessionStatus } = useSession()
+  const flowRef = useRef<HTMLDivElement>(null)
   const [selectedServiceIds, setSelectedServiceIds] = useState<Set<string>>(
     new Set(),
   )
@@ -143,11 +157,25 @@ const BookingFlow = ({
   // agendamentos do telefone). Fica visível acima do Confirmar, além do toast,
   // e some quando o cliente troca o telefone.
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // O servidor recusou pelo limite do visitante: o aviso vem com o botão do
+  // Google, no lugar da mensagem de erro comum.
+  const [limitNeedsLogin, setLimitNeedsLogin] = useState(false)
+  // Agendamentos futuros que este aparelho lembra (visitante). Só para avisar
+  // cedo; quem decide é o servidor.
+  const [deviceBookingCount, setDeviceBookingCount] = useState(0)
+  // Horário que voltou do login, à espera da oferta do dia para conferir se
+  // ainda está livre.
+  const [restoredSlot, setRestoredSlot] =
+    useState<BookingDraft["slot"]>(undefined)
+  // Rola até o fluxo depois que a escolha restaurada já está na tela.
+  const [scrollToFlow, setScrollToFlow] = useState(false)
   // Agendamento recém-criado: a tela de confirmação entra no lugar do
   // formulário até o cliente pedir outro agendamento.
   const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null)
 
   const isGuest = !data?.user
+  // Visitante confirmado (não só "sessão carregando").
+  const isConfirmedGuest = sessionStatus === "unauthenticated"
   // Conta do barbeiro: nome e telefone opcionais (vazio = nome da conta, sem
   // telefone). Isto só muda a tela; quem decide é o servidor, pela role da
   // sessão, em createBooking.
@@ -184,6 +212,56 @@ const BookingFlow = ({
   useEffect(() => {
     loadBlockedDates()
   }, [loadBlockedDates])
+
+  // Aviso cedo do limite do visitante: ao abrir o fluxo, se o aparelho já
+  // tem agendamento futuro, o convite para entrar aparece antes de escolher.
+  // Atualiza quando a lista do aparelho muda (agendou, cancelou, vinculou).
+  useEffect(() => {
+    if (!isConfirmedGuest) {
+      setDeviceBookingCount(0)
+      return
+    }
+    let active = true
+    const refresh = () => {
+      const tokens = readGuestTokens()
+      if (tokens.length === 0) {
+        setDeviceBookingCount(0)
+        return
+      }
+      getGuestBookings(tokens)
+        .then((bookings) => {
+          if (active) setDeviceBookingCount(bookings?.length ?? 0)
+        })
+        .catch(() => {
+          // Sem rede: sem aviso cedo; o servidor ainda decide no Confirmar.
+        })
+    }
+    refresh()
+    window.addEventListener(GUEST_BOOKINGS_CHANGED, refresh)
+    return () => {
+      active = false
+      window.removeEventListener(GUEST_BOOKINGS_CHANGED, refresh)
+    }
+  }, [isConfirmedGuest])
+
+  // Volta do login: restaura serviços, dia e horário guardados antes de sair.
+  // Só se todos os serviços ainda estão no catálogo e o dia não passou; o
+  // horário é conferido quando a oferta do dia carregar.
+  useEffect(() => {
+    const draft = takeBookingDraft()
+    if (!draft) return
+    const available = new Set(services.map((service) => service.id))
+    if (!draft.serviceIds.every((id) => available.has(id))) return
+    setSelectedServiceIds(new Set(draft.serviceIds))
+    setShowBookingDetails(true)
+    if (draft.dayKey && draft.dayKey >= getBarbershopTodayKey()) {
+      setSelectedDay(calendarDayFromKey(draft.dayKey))
+      setRestoredSlot(draft.slot)
+    }
+    setScrollToFlow(true)
+    // Só na montagem: o rascunho é lido uma vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Os dias do calendário são datas de parede (ano/mês/dia). O que viaja para
   // o servidor é a chave "yyyy-MM-dd", e os instantes saem de
@@ -325,6 +403,44 @@ const BookingFlow = ({
   const isLoadingSlots = dayOffer?.status === "loading"
   const barberSlots = dayOffer?.status === "ready" ? dayOffer.slots : []
 
+  useEffect(() => {
+    if (!scrollToFlow) return
+    // Um quadro depois: o card de detalhes já entrou e a altura é a final.
+    // O estado só desliga dentro do quadro; desligar antes cancelaria a
+    // rolagem pela limpeza deste efeito.
+    const frame = requestAnimationFrame(() => {
+      flowRef.current?.scrollIntoView({ block: "start" })
+      setScrollToFlow(false)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scrollToFlow])
+
+  // Horário restaurado do login: só volta marcado se a oferta de agora ainda
+  // tem ele. Senão, o cliente escolhe outro.
+  useEffect(() => {
+    if (!restoredSlot || dayOffer?.status !== "ready") return
+    const stillOffered = dayOffer.slots.some(
+      ({ barber, times }) =>
+        barber.id === restoredSlot.barberId &&
+        times.includes(restoredSlot.time),
+    )
+    if (stillOffered) {
+      setSelectedSlot(restoredSlot)
+    } else {
+      toast.info("O horário escolhido não está mais livre. Escolha outro.")
+    }
+    setRestoredSlot(undefined)
+  }, [restoredSlot, dayOffer])
+
+  // Guarda a escolha atual antes de sair para o login com o Google.
+  const saveDraftBeforeLogin = () => {
+    saveBookingDraft({
+      serviceIds: [...selectedServiceIds],
+      dayKey: selectedDayKey,
+      slot: selectedSlot,
+    })
+  }
+
   // Com um único barbeiro ativo não há escolha a fazer: os horários dele são os
   // horários da barbearia, sem título por barbeiro, e o barbeiro vai junto do
   // horário escolhido sem o cliente precisar saber quem é. Com mais de um, cada
@@ -353,6 +469,7 @@ const BookingFlow = ({
   const handleDateSelect = (date: Date | undefined) => {
     setSelectedDay(date)
     setSelectedSlot(undefined)
+    setRestoredSlot(undefined)
     setSubmitError(null)
   }
 
@@ -360,6 +477,7 @@ const BookingFlow = ({
   // barbeiro a seção é uma só, então ele é selecionado automaticamente.
   const handleTimeSelect = (barberId: string, time: string) => {
     setSelectedSlot({ barberId, time })
+    setRestoredSlot(undefined)
     setSubmitError(null)
   }
 
@@ -376,6 +494,7 @@ const BookingFlow = ({
     }
 
     setSubmitError(null)
+    setLimitNeedsLogin(false)
     setIsSubmitting(true)
     try {
       // Instante do horário escolhido em São Paulo, não no fuso do aparelho.
@@ -386,6 +505,9 @@ const BookingFlow = ({
         date: newDate,
         phone: phoneDigits,
         ...(showNameField && { guestName: guestName.trim() }),
+        // Links que o aparelho guarda, para o limite do visitante (o
+        // barbeiro não tem limite).
+        ...(!isBarber && { deviceTokens: readGuestTokens() }),
       })
 
       if (!result.success) {
@@ -393,7 +515,12 @@ const BookingFlow = ({
         // desmarcá-lo e travar o Confirmar. O cliente cancela um agendamento
         // ou troca o telefone e tenta de novo com a mesma seleção.
         if ("code" in result && result.code === "BOOKING_LIMIT") {
-          setSubmitError(result.message)
+          // Visitante: o aviso com o botão do Google, no lugar do erro.
+          if ("suggestLogin" in result && result.suggestLogin) {
+            setLimitNeedsLogin(true)
+          } else {
+            setSubmitError(result.message)
+          }
           toast.error(result.message)
           return
         }
@@ -457,8 +584,19 @@ const BookingFlow = ({
     )
   }
 
+  // Aviso cedo: visitante cujo aparelho já está no limite. Some quando a
+  // recusa do servidor já mostrou o mesmo aviso lá embaixo.
+  const showEarlyLoginNotice =
+    isConfirmedGuest &&
+    deviceBookingCount >= MAX_ACTIVE_BOOKINGS_GUEST &&
+    !limitNeedsLogin
+
   return (
-    <div className="space-y-5">
+    <div ref={flowRef} className="scroll-mt-4 space-y-5">
+      {showEarlyLoginNotice && (
+        <BookingLoginNotice onBeforeSignIn={saveDraftBeforeLogin} />
+      )}
+
       {/* Sem altura máxima nem scroll próprio: a rolagem é só a da página. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {services.map((service, index) => {
@@ -695,6 +833,7 @@ const BookingFlow = ({
                     onChange={(e) => {
                       setPhone(maskPhone(e.target.value))
                       setSubmitError(null)
+                      setLimitNeedsLogin(false)
                     }}
                   />
                   {showPhoneError && (
@@ -714,6 +853,10 @@ const BookingFlow = ({
               <p role="alert" className="text-destructive text-sm">
                 {submitError}
               </p>
+            )}
+
+            {limitNeedsLogin && (
+              <BookingLoginNotice onBeforeSignIn={saveDraftBeforeLogin} />
             )}
 
             <Button
