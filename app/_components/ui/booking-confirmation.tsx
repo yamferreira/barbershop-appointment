@@ -2,6 +2,7 @@
 
 import { CheckCircle2Icon, MapPinIcon } from "lucide-react"
 import { useEffect, useRef } from "react"
+import { useInAppBrowser } from "../../_hooks/use-in-app-browser"
 import {
   formatBookingDay,
   formatBookingEnd,
@@ -60,6 +61,7 @@ const BookingConfirmation = ({
   onNewBooking,
 }: BookingConfirmationProps) => {
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const inAppBrowser = useInAppBrowser()
 
   // A confirmação entra no lugar do formulário: leva o foco (e a tela) para o
   // título, para quem estava lá embaixo no Confirmar ver o resultado.
@@ -134,6 +136,13 @@ const BookingConfirmation = ({
         >
           Guarde este link: é a forma de ver ou cancelar seu agendamento sem
           conta.
+          {inAppBrowser && (
+            <>
+              {" "}
+              Salve agora (copie, mande no WhatsApp ou ponha na agenda): neste
+              navegador ele pode ser apagado.
+            </>
+          )}
         </p>
 
         <BookingShareActions

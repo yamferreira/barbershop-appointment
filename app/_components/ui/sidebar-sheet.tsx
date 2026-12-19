@@ -24,6 +24,8 @@ import { signIn, signOut } from "next-auth/react"
 import { Avatar, AvatarImage } from "./avatar"
 import { useSession } from "next-auth/react"
 import NobreLogo from "./nobre-logo"
+import { useInAppBrowser } from "../../_hooks/use-in-app-browser"
+import { OpenInBrowserActions } from "./open-in-browser"
 
 /*
  * Como o <html> tem `.dark`, as variantes `dark:` dos botões valem aqui
@@ -34,6 +36,9 @@ const navItemClassName =
 
 const SideBarSheet = () => {
   const { data } = useSession()
+  // Em navegador embutido (Instagram...) o Google recusa o login: o diálogo
+  // mostra como abrir no navegador do celular no lugar do botão.
+  const inAppBrowser = useInAppBrowser()
   const handleLoginWithGoogle = () => signIn("google")
   const handleLogOutClick = () => signOut()
 
@@ -76,18 +81,24 @@ const SideBarSheet = () => {
                     Faça seu login na plataforma
                   </DialogTitle>
                   <DialogDescription>
-                    Conecte usando sua conta do Google.
+                    {inAppBrowser
+                      ? "Para entrar com o Google, abra no navegador do celular."
+                      : "Conecte usando sua conta do Google."}
                   </DialogDescription>
                 </DialogHeader>
-                {/* Fundo creme: o "G" fica nas cores originais e o texto,
-                    musgo, mantém o contraste. */}
-                <Button
-                  className="mt-2 justify-center gap-1 bg-[var(--brand-cream)] font-bold text-[var(--brand-moss)] hover:bg-[var(--brand-cream)]/90"
-                  onClick={handleLoginWithGoogle}
-                >
-                  <GoogleIcon className="size-[18px]" />
-                  Google
-                </Button>
+                {inAppBrowser ? (
+                  <OpenInBrowserActions platform={inAppBrowser.platform} />
+                ) : (
+                  // Fundo creme: o "G" fica nas cores originais e o texto,
+                  // musgo, mantém o contraste.
+                  <Button
+                    className="mt-2 justify-center gap-1 bg-[var(--brand-cream)] font-bold text-[var(--brand-moss)] hover:bg-[var(--brand-cream)]/90"
+                    onClick={handleLoginWithGoogle}
+                  >
+                    <GoogleIcon className="size-[18px]" />
+                    Google
+                  </Button>
+                )}
               </DialogContent>
             </Dialog>
           </>
