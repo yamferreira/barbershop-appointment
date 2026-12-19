@@ -1,39 +1,43 @@
 import type { Metadata } from "next"
-import { Inter, Fraunces, Cinzel } from "next/font/google"
+import localFont from "next/font/local"
 import "./globals.css"
 import { Toaster } from "./_components/ui/sonner"
 import Footer from "./_components/ui/footer"
 import AuthProvider from "./_providers/auth"
 
-const inter = Inter({
+// Fontes servidas pelo próprio site (app/_fonts, com as licenças): o build
+// não depende do Google Fonts. Só o subconjunto latino e os pesos usados.
+// `adjustFontFallback` ajusta as medidas da fonte do sistema enquanto a
+// fonte carrega (`display: swap`), para o texto não pular de lugar.
+
+// Texto do site inteiro (`font-sans`). Variável: um arquivo só cobre os pesos
+// 400, 500, 600 e 700 usados.
+const inter = localFont({
+  src: "./_fonts/inter/inter-latin-variable.woff2",
   variable: "--font-inter",
-  subsets: ["latin"],
+  weight: "100 900",
+  display: "swap",
+  adjustFontFallback: "Arial",
 })
 
-// Display serif for the brand wordmark and hero/section headings only —
-// the rest of the UI stays on Inter.
-const fraunces = Fraunces({
+// Títulos (`font-display`). Só a 700: o `font-semibold` dos títulos do menu e
+// dos diálogos também sai na 700.
+const fraunces = localFont({
+  src: "./_fonts/fraunces/fraunces-latin-700.woff2",
   variable: "--font-fraunces",
-  subsets: ["latin"],
-  weight: ["700", "900"],
+  weight: "700",
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
 // Nome "NOBRE" da logo, e só ele.
-const cinzel = Cinzel({
+const cinzel = localFont({
+  src: "./_fonts/cinzel/cinzel-latin-600.woff2",
   variable: "--font-cinzel",
-  subsets: ["latin"],
-  weight: ["600"],
+  weight: "600",
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
-
-// const geistSans = Geist({
-//   variable: "--font-geist-sans",
-//   subsets: ["latin"],
-// })
-
-// const geistMono = Geist_Mono({
-//   variable: "--font-geist-mono",
-//   subsets: ["latin"],
-// })
 
 export const metadata: Metadata = {
   title: "Nobre Barbearia",
@@ -46,10 +50,13 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body
-        className={`${inter.variable} ${fraunces.variable} ${cinzel.variable} antialiased`}
-      >
+    // As variáveis das fontes ficam no <html>: é nele que o Tailwind aplica o
+    // `font-sans`, e o <body> herda.
+    <html
+      lang="en"
+      className={`dark ${inter.variable} ${fraunces.variable} ${cinzel.variable}`}
+    >
+      <body className="antialiased">
         <AuthProvider>
           {/* Pelo menos a altura da tela (dvh acompanha a barra do navegador
               no celular), com o rodapé sempre no fim. O miolo é flex para
