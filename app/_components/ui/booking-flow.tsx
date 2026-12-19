@@ -58,6 +58,8 @@ import {
   takeBookingDraft,
 } from "@/app/_lib/booking-draft"
 import BookingLoginNotice from "./booking-login-notice"
+import { OpenInBrowserNotice } from "./open-in-browser"
+import { useInAppBrowser } from "@/app/_hooks/use-in-app-browser"
 import { toast } from "sonner"
 import BookingConfirmation, {
   type ConfirmationBarbershop,
@@ -120,6 +122,9 @@ const BookingFlow = ({
   schedule,
 }: BookingFlowProps) => {
   const { data, status: sessionStatus } = useSession()
+  // Navegador embutido (Instagram...): aviso para abrir no navegador do
+  // celular. `null` no servidor e nos navegadores comuns.
+  const inAppBrowser = useInAppBrowser()
   const flowRef = useRef<HTMLDivElement>(null)
   const [selectedServiceIds, setSelectedServiceIds] = useState<Set<string>>(
     new Set(),
@@ -593,6 +598,8 @@ const BookingFlow = ({
 
   return (
     <div ref={flowRef} className="scroll-mt-4 space-y-5">
+      {inAppBrowser && <OpenInBrowserNotice platform={inAppBrowser.platform} />}
+
       {showEarlyLoginNotice && (
         <BookingLoginNotice onBeforeSignIn={saveDraftBeforeLogin} />
       )}
