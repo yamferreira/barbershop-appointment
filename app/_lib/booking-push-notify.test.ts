@@ -95,6 +95,8 @@ const sub = (id: string, userId: string) => ({
 const PHONE = "11987654321"
 const TOKEN = "tokenSecretoDoLinkPrivado_abcdefghijklmnopqrstu"
 const NOW = new Date("2026-12-24T18:00:00-03:00")
+/** No formato real dos ids de agendamento (UUID). */
+const BOOKING_ID = "5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6"
 
 /** Endpoints que receberam envio. */
 const sentTo = () =>
@@ -116,7 +118,7 @@ beforeEach(() => {
     sub("cliente-celular", "cliente"),
   ]
   state.booking = {
-    id: "b1",
+    id: BOOKING_ID,
     date: new Date("2026-12-24T19:30:00-03:00"),
     guestName: "Maria Souza",
     guestPhone: PHONE,
@@ -137,7 +139,7 @@ afterEach(() => {
 describe("notifyBarbersOfBooking", () => {
   it("agendamento de visitante avisa todos os aparelhos de todos os barbeiros", async () => {
     await notifyBarbersOfBooking(
-      { bookingId: "b1", event: "created", actorUserId: null },
+      { bookingId: BOOKING_ID, event: "created", actorUserId: null },
       NOW,
     )
 
@@ -152,14 +154,14 @@ describe("notifyBarbersOfBooking", () => {
     expect(payload).toEqual({
       title: "Novo agendamento",
       body: "Maria Souza · Corte · hoje às 19:30",
-      tag: "booking-b1",
-      url: "/admin/agendamentos?data=2026-12-24",
+      tag: `booking-${BOOKING_ID}`,
+      url: `/admin/agendamentos?data=2026-12-24&destaque=${BOOKING_ID}`,
     })
   })
 
   it("quem fez a ação não recebe o próprio aviso; os outros barbeiros recebem", async () => {
     await notifyBarbersOfBooking(
-      { bookingId: "b1", event: "created", actorUserId: "luiz" },
+      { bookingId: BOOKING_ID, event: "created", actorUserId: "luiz" },
       NOW,
     )
     expect(sentTo()).toEqual([endpointOf("th-celular")])
@@ -167,7 +169,7 @@ describe("notifyBarbersOfBooking", () => {
 
   it("o conteúdo enviado não tem telefone nem token do link", async () => {
     await notifyBarbersOfBooking(
-      { bookingId: "b1", event: "cancelled", actorUserId: null },
+      { bookingId: BOOKING_ID, event: "cancelled", actorUserId: null },
       NOW,
     )
     for (const call of sendNotification.mock.calls) {
@@ -198,7 +200,7 @@ describe("notifyBarbersOfBooking", () => {
       })
 
       await notifyBarbersOfBooking(
-        { bookingId: "b1", event: "created", actorUserId: null },
+        { bookingId: BOOKING_ID, event: "created", actorUserId: null },
         NOW,
       )
 
@@ -227,7 +229,7 @@ describe("notifyBarbersOfBooking", () => {
     })
 
     const done = notifyBarbersOfBooking(
-      { bookingId: "b1", event: "created", actorUserId: null },
+      { bookingId: BOOKING_ID, event: "created", actorUserId: null },
       NOW,
     )
     await vi.advanceTimersByTimeAsync(PUSH_SEND_TIMEOUT_MS + 10)
@@ -254,7 +256,7 @@ describe("notifyBarbersOfBooking", () => {
 
     await expect(
       notifyBarbersOfBooking(
-        { bookingId: "b1", event: "created", actorUserId: null },
+        { bookingId: BOOKING_ID, event: "created", actorUserId: null },
         NOW,
       ),
     ).resolves.toBeUndefined()
@@ -268,7 +270,7 @@ describe("notifyBarbersOfBooking", () => {
     const read = vi.spyOn(db.booking, "findUnique")
 
     await notifyBarbersOfBooking(
-      { bookingId: "b1", event: "created", actorUserId: null },
+      { bookingId: BOOKING_ID, event: "created", actorUserId: null },
       NOW,
     )
 
@@ -278,7 +280,7 @@ describe("notifyBarbersOfBooking", () => {
 
   it("passa o tempo limite também para o web-push", async () => {
     await notifyBarbersOfBooking(
-      { bookingId: "b1", event: "created", actorUserId: "th" },
+      { bookingId: BOOKING_ID, event: "created", actorUserId: "th" },
       NOW,
     )
     const options = sendNotification.mock.calls[0][2] as { timeout?: number }

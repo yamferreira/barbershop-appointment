@@ -172,3 +172,32 @@
   background-color: var(--brand-cream);
   color: var(--brand-moss);
 }
+
+/*
+ * Destaque do agendamento aberto pelo aviso push (BookingHighlighter): um
+ * brilho dourado que pulsa três vezes e some (~3 s). Com movimento reduzido,
+ * sem animação: só um contorno dourado enquanto o atributo durar.
+ */
+@keyframes booking-highlight-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px #d4af37,
+      0 0 28px 6px rgba(212, 175, 55, 0.55);
+  }
+}
+
+[data-highlight="true"] {
+  animation: booking-highlight-glow 1s ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-highlight="true"] {
+    animation: none;
+    outline: 2px solid #d4af37;
+    outline-offset: 3px;
+  }
+}

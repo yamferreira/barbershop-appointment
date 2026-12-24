@@ -13,9 +13,21 @@ const ICON = "/admin-icons/icon-192.png"
 const BADGE = "/admin-icons/badge-96.png"
 const OPEN_URL = "/admin"
 
+/** Mensagem para a janela do painel já aberta (app/_lib/admin-push-url.ts). */
+const OPEN_MESSAGE = "nobre:abrir-aviso"
+/** Quanto esperar a janela aberta responder antes de tentar outro caminho. */
+const OPEN_ACK_TIMEOUT_MS = 1500
+
+/** Parâmetros que o endereço do toque pode levar, cada um no seu formato. */
+const ALLOWED_PARAMS = {
+  data: /^\d{4}-\d{2}-\d{2}$/,
+  destaque: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+}
+
 /**
  * Endereço que o toque abre: o que veio no push, se for uma página do painel
- * neste mesmo site; senão, /admin.
+ * neste mesmo site, só com os parâmetros conhecidos e válidos; senão, /admin.
+ * Mesmas regras de `sanitizeAdminPushUrl` (app/_lib/admin-push-url.ts).
  */
 const safeUrl = (value) => {
   if (typeof value !== "string") return OPEN_URL
@@ -25,11 +37,38 @@ const safeUrl = (value) => {
     if (url.pathname !== OPEN_URL && !url.pathname.startsWith(`${OPEN_URL}/`)) {
       return OPEN_URL
     }
-    return `${url.pathname}${url.search}`
+    const params = new URLSearchParams()
+    for (const [name, pattern] of Object.entries(ALLOWED_PARAMS)) {
+      const param = url.searchParams.get(name)
+      if (param !== null && pattern.test(param)) params.set(name, param)
+    }
+    const query = params.toString()
+    return `${url.pathname}${query ? `?${query}` : ""}`
   } catch {
     return OPEN_URL
   }
 }
+
+/**
+ * Pede à janela já aberta que vá para `url` pela navegação do próprio app
+ * (sem recarregar). `true` só se ela responder a tempo.
+ */
+const askWindowToOpen = (client, url) =>
+  new Promise((resolve) => {
+    let timer
+    try {
+      const channel = new MessageChannel()
+      timer = setTimeout(() => resolve(false), OPEN_ACK_TIMEOUT_MS)
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer)
+        resolve(Boolean(event.data && event.data.ok))
+      }
+      client.postMessage({ type: OPEN_MESSAGE, url }, [channel.port2])
+    } catch {
+      clearTimeout(timer)
+      resolve(false)
+    }
+  })
 
 self.addEventListener("install", () => {
   self.skipWaiting()
@@ -79,20 +118,32 @@ self.addEventListener("notificationclick", (event) => {
         includeUncontrolled: true,
       })
       const scope = new URL(OPEN_URL, self.location.origin).pathname
-      const open = windows.find((client) =>
-        new URL(client.url).pathname.startsWith(scope),
-      )
+      const panels = windows.filter((client) => {
+        const path = new URL(client.url).pathname
+        return path === scope || path.startsWith(`${scope}/`)
+      })
+      // A que está em primeiro plano, se houver; senão, a primeira.
+      const open = panels.find((client) => client.focused) || panels[0]
+
       if (open) {
-        // Leva a janela já aberta para o dia do agendamento. Sem controle
-        // sobre ela, `navigate` falha: abre uma janela nova.
+        // Foca primeiro, enquanto o toque ainda vale como gesto do usuário.
+        let focused = open
         try {
-          const navigated = await open.navigate(target)
-          await (navigated || open).focus()
-          return
+          focused = (await open.focus()) || open
         } catch {
-          // Segue para abrir uma janela.
+          // Sem foco, ainda dá para mandar a mensagem.
+        }
+        // 1) A janela navega sozinha, sem recarregar, e destaca o agendamento.
+        if (await askWindowToOpen(focused, target)) return
+        // 2) Janela sem o painel carregado (ou que não respondeu): recarrega
+        //    no endereço novo.
+        try {
+          if (await open.navigate(target)) return
+        } catch {
+          // `navigate` falha em janela que este worker não controla.
         }
       }
+      // 3) Nenhuma janela do painel (ou nada deu certo): abre uma.
       await self.clients.openWindow(target)
     })(),
   )

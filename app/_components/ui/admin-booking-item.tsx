@@ -12,6 +12,7 @@ import {
   bookingClientName,
   NO_CLIENT_NAME,
 } from "@/app/_lib/booking-display"
+import { bookingElementId } from "@/app/_lib/booking-highlight"
 import { Card, CardContent } from "./card"
 import { Badge } from "./badge"
 import AdminBookingActions from "./admin-booking-actions"
@@ -58,7 +59,8 @@ const AdminBookingItem = ({
   const showBarber = booking.barberId !== soleActiveBarberId
 
   return (
-    <Card>
+    // O id é o alvo do destaque vindo do aviso push (BookingHighlighter).
+    <Card id={bookingElementId(booking.id)}>
       <CardContent className="flex items-center justify-between gap-3 p-5">
         <div className="space-y-1">
           <Badge variant="outline" className={statusClassName[booking.status]}>
