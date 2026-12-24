@@ -25,6 +25,12 @@ const nextConfig: NextConfig = {
       { key: "Cache-Control", value: "no-store" },
     ]
     return [
+      // Service worker do painel: sem cache, para uma versão nova valer na
+      // próxima visita.
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
+      },
       { source: "/agendamento/:path*", headers: privateLinkHeaders },
       { source: "/api/agendamento/:path*", headers: privateLinkHeaders },
     ]
