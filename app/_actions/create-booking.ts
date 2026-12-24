@@ -22,6 +22,7 @@ import { calculateBookingTotals } from "../_lib/booking-totals"
 import { auth } from "../_lib/auth-config"
 import { sanitizeGuestName } from "../_lib/guest-name"
 import { generateBookingAccessToken } from "../_lib/booking-token"
+import { scheduleBookingPush } from "../_lib/booking-push-schedule"
 
 /** Erro de negócio que aborta a transação sem virar exceção para o client. */
 class BookingLimitReached extends Error {}
@@ -238,6 +239,7 @@ export const createBooking = async (params: CreateBookingParams) => {
   // Link privado do agendamento (ver e cancelar sem conta). Gerado para todos,
   // com ou sem login: também serve para o calendário e para compartilhar.
   const accessToken = generateBookingAccessToken()
+  let bookingId: string
 
   try {
     // Contagem e criação na mesma transação, serializadas por advisory lock.
@@ -250,7 +252,7 @@ export const createBooking = async (params: CreateBookingParams) => {
     // Chave de dois inteiros para separar os espaços: 1 = telefone,
     // 2 = conta. A ordem é sempre telefone e depois conta, então duas
     // transações nunca esperam uma pela outra em ciclo.
-    await db.$transaction(async (tx) => {
+    bookingId = await db.$transaction(async (tx) => {
       // Conta de barbeiro não tem limite: nada a travar nem contar.
       if (!isBarberAccount) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(1, hashtext(${phone}))`
@@ -323,7 +325,8 @@ export const createBooking = async (params: CreateBookingParams) => {
       })
       if (!recheck.ok) throw new SlotUnavailable(recheck.message)
 
-      await tx.booking.create({
+      const created = await tx.booking.create({
+        select: { id: true },
         data: {
           date: params.date,
           barberId: barber.id,
@@ -345,6 +348,7 @@ export const createBooking = async (params: CreateBookingParams) => {
           serviceId: serviceIds[0],
         },
       })
+      return created.id
     })
   } catch (error) {
     if (error instanceof SlotUnavailable) {
@@ -385,6 +389,10 @@ export const createBooking = async (params: CreateBookingParams) => {
   // lista completa: com isso o card aparece sem recarregar a página.
   revalidatePath("/")
   revalidatePath("/bookings")
+  // Aviso aos barbeiros, depois da resposta e só com o agendamento já
+  // gravado. Quem agendou logado (um barbeiro, por exemplo) não recebe o
+  // próprio aviso.
+  scheduleBookingPush(bookingId, "created", userId ?? null)
   // O token só sai aqui, na resposta para quem acabou de criar: é o link
   // privado dele. Nenhuma outra action pública o devolve.
   return { success: true as const, accessToken }

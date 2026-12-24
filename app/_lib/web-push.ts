@@ -44,6 +44,7 @@ const TTL_SECONDS = 60 * 60
 export const sendPush = async (
   subscription: PushSubscriptionInput,
   payload: PushPayload,
+  options: { timeoutMs?: number } = {},
 ): Promise<PushSendResult> => {
   const vapidDetails = getVapidDetails()
   if (!vapidDetails) return { ok: false, reason: "unconfigured" }
@@ -55,7 +56,12 @@ export const sendPush = async (
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       },
       JSON.stringify(payload),
-      { vapidDetails, TTL: TTL_SECONDS, urgency: "high" },
+      {
+        vapidDetails,
+        TTL: TTL_SECONDS,
+        urgency: "high",
+        ...(options.timeoutMs && { timeout: options.timeoutMs }),
+      },
     )
     return { ok: true }
   } catch (error) {

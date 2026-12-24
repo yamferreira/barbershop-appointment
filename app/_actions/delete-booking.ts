@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { auth } from "../_lib/auth-config"
 import { canCancelBooking } from "../_lib/booking-link"
+import { scheduleBookingPush } from "../_lib/booking-push-schedule"
 import { db } from "../_lib/prisma"
 
 /**
@@ -73,6 +74,11 @@ export const deleteBooking = async (bookingId: string) => {
   revalidatePath("/bookings")
   revalidatePath("/admin")
   revalidatePath("/admin/agendamentos")
+
+  // Aviso aos barbeiros, depois da resposta. Só chega aqui quem acabou de
+  // mudar CONFIRMADO para CANCELADO; o dono da conta não recebe o próprio
+  // aviso (um barbeiro cancelando o que ele mesmo marcou).
+  scheduleBookingPush(bookingId, "cancelled", session.user.id)
 
   return { success: true as const }
 }

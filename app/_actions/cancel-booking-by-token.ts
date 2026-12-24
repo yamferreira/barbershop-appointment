@@ -5,6 +5,8 @@ import {
   isBeforeCancelDeadline,
   isBookingAccessToken,
 } from "../_lib/booking-link"
+import { auth } from "../_lib/auth-config"
+import { scheduleBookingPush } from "../_lib/booking-push-schedule"
 import { db } from "../_lib/prisma"
 
 /**
@@ -33,6 +35,10 @@ export const cancelBookingByToken = async (
   token: unknown,
 ): Promise<CancelByTokenResult> => {
   if (!isBookingAccessToken(token)) return NOT_FOUND
+
+  // Preenchido só quando ESTE pedido mudou o status para CANCELADO: o aviso
+  // aos barbeiros sai uma vez, e nunca vai na resposta.
+  let cancelledBookingId: string | null = null
 
   const result = await db.$transaction(
     async (tx): Promise<CancelByTokenResult> => {
@@ -76,6 +82,7 @@ export const cancelBookingByToken = async (
           message: "Este agendamento não pode mais ser cancelado.",
         }
       }
+      cancelledBookingId = booking.id
       return {
         success: true,
         alreadyCancelled: false,
@@ -89,6 +96,14 @@ export const cancelBookingByToken = async (
     revalidatePath("/bookings")
     revalidatePath("/admin")
     revalidatePath("/admin/agendamentos")
+  }
+  if (cancelledBookingId) {
+    // Quem cancelou, se estiver logado (um barbeiro com o link na mão), não
+    // recebe o próprio aviso. A sessão só é lida depois da resposta.
+    scheduleBookingPush(cancelledBookingId, "cancelled", async () => {
+      const session = await auth()
+      return session?.user?.id ?? null
+    })
   }
   return result
 }

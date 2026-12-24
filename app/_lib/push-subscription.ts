@@ -119,10 +119,17 @@ export const summarizeUserAgent = (
   return parts.length > 0 ? parts.join(" · ") : null
 }
 
-/** Conteúdo de uma notificação. Só texto fixo: nada de dado de cliente. */
+/**
+ * Conteúdo de uma notificação. Nada de telefone, link privado ou outro dado
+ * além do que o barbeiro precisa ler.
+ */
 export interface PushPayload {
   title: string
   body: string
+  /** Notificações com a mesma tag se substituem em vez de empilhar. */
+  tag?: string
+  /** Página do painel que o toque abre (sempre em /admin). */
+  url?: string
 }
 
 /** A notificação do botão "Enviar teste". */
