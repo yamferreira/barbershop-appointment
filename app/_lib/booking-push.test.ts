@@ -15,7 +15,7 @@ import {
 const booking = (
   overrides: Partial<Parameters<typeof buildBookingPushPayload>[1]> = {},
 ) => ({
-  id: "b1",
+  id: "5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6",
   date: new Date("2026-12-24T19:30:00-03:00"),
   guestName: "Maria Souza",
   user: null,
@@ -66,8 +66,8 @@ describe("buildBookingPushPayload", () => {
     expect(buildBookingPushPayload("created", booking(), now)).toEqual({
       title: "Novo agendamento",
       body: "Maria Souza · Corte + Barba · hoje às 19:30",
-      tag: "booking-b1",
-      url: "/admin/agendamentos?data=2026-12-24",
+      tag: "booking-5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6",
+      url: "/admin/agendamentos?data=2026-12-24&destaque=5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6",
     })
   })
 
@@ -80,8 +80,8 @@ describe("buildBookingPushPayload", () => {
     expect(payload).toEqual({
       title: "Agendamento cancelado",
       body: "Maria Souza · Corte + Barba · amanhã às 00:15",
-      tag: "booking-b1",
-      url: "/admin/agendamentos?data=2026-12-25",
+      tag: "booking-5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6",
+      url: "/admin/agendamentos?data=2026-12-25&destaque=5f0c9a3e-7b2d-4c1a-9e8f-a1b2c3d4e5f6",
     })
   })
 

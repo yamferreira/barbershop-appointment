@@ -8,6 +8,8 @@ import AdminBarberFilter from "@/app/_components/ui/admin-barber-filter"
 import { getMonthGridRange } from "@/app/_lib/calendar-grid"
 import { serviceDisplayOrder } from "@/app/_lib/booking-display"
 import { groupDayAgenda } from "@/app/_lib/admin-day-agenda"
+import { resolveHighlight } from "@/app/_lib/booking-highlight"
+import BookingHighlighter from "@/app/_components/ui/booking-highlighter"
 import { findDayTimeBlocks } from "@/app/_lib/time-block-store"
 import {
   calendarDayFromKey,
@@ -19,7 +21,11 @@ import {
 import { getMonthBookingCounts } from "./actions"
 
 interface AdminAgendamentosPageProps {
-  searchParams: Promise<{ data?: string; barbeiro?: string }>
+  searchParams: Promise<{
+    data?: string
+    barbeiro?: string
+    destaque?: string | string[]
+  }>
 }
 
 const AdminAgendamentosPage = async ({
@@ -29,7 +35,7 @@ const AdminAgendamentosPage = async ({
   // sozinha, sem depender do layout de /admin.
   await requireBarbeiro()
 
-  const { data, barbeiro } = await searchParams
+  const { data, barbeiro, destaque } = await searchParams
   // Sem `?data=` (ou com uma inválida), hoje em São Paulo, não no servidor.
   const selectedDay = isDayKey(data) ? data : getBarbershopTodayKey()
   // Data de parede, só para a grade do mês e o título.
@@ -84,6 +90,10 @@ const AdminAgendamentosPage = async ({
   const barberNames = new Map(barbers.map((barber) => [barber.id, barber.name]))
   const agenda = groupDayAgenda(bookings, dayTimeBlocks, selectedDay)
   const serverNow = Date.now()
+  // `?destaque=` (do toque no aviso push): só um filtro sobre os agendamentos
+  // que o dia já carregou, em qualquer status. Id fora do formato é ignorado,
+  // e o valor nunca é escrito na página.
+  const highlight = resolveHighlight(agenda, destaque)
 
   return (
     <div className="space-y-6 p-5">
@@ -110,6 +120,15 @@ const AdminAgendamentosPage = async ({
           {format(selectedDate, "dd 'de' MMMM", { locale: ptBR })}
         </h2>
 
+        {highlight.kind === "missing" && (
+          <p
+            role="status"
+            className="text-muted-foreground rounded-lg border border-[var(--brand-gold-border)] px-4 py-2 text-sm"
+          >
+            Agendamento não encontrado neste dia.
+          </p>
+        )}
+
         {bookings.length === 0 && (
           <p className="text-muted-foreground text-sm">
             Nenhum agendamento nesse dia.
@@ -127,6 +146,7 @@ const AdminAgendamentosPage = async ({
               : block.name
           }
         />
+        <BookingHighlighter state={highlight} />
       </div>
     </div>
   )

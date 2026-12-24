@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next"
 import { ReactNode } from "react"
 import { requireBarbeiro } from "@/app/_lib/auth"
 import AdminNav from "@/app/_components/ui/admin-nav"
+import AdminPushNavigation from "@/app/_components/ui/admin-push-navigation"
 
 // App do painel (PWA), só nas páginas de /admin: o manifest e o ícone da Tela
 // de Início (app/admin/apple-icon.png) não aparecem no site público, que
@@ -21,6 +22,7 @@ const AdminLayout = async ({ children }: { children: ReactNode }) => {
   return (
     <div className="bg-background text-foreground flex flex-1 flex-col">
       <AdminNav />
+      <AdminPushNavigation />
       <div className="flex-1">{children}</div>
     </div>
   )

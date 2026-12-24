@@ -8,6 +8,7 @@
  */
 
 import { bookingClientName, NO_CLIENT_NAME } from "./booking-display"
+import { bookingHighlightUrl } from "./booking-highlight"
 import type { PushPayload } from "./push-subscription"
 import {
   formatInBarbershopTz,
@@ -78,9 +79,13 @@ export const formatPushDay = (date: Date, now: Date) => {
   return formatInBarbershopTz(date, "EEE dd/MM")
 }
 
-/** Painel do admin já aberto no dia do agendamento. */
-export const bookingPushUrl = (date: Date) =>
-  `/admin/agendamentos?data=${getBarbershopDayKey(date)}`
+/**
+ * Painel do admin já aberto no dia do agendamento, com ele em destaque. Leva só
+ * o id (nunca telefone nem o token do link), e a página exige login de barbeiro.
+ */
+export const bookingPushUrl = (
+  booking: Pick<BookingPushInput, "id" | "date">,
+) => bookingHighlightUrl(getBarbershopDayKey(booking.date), booking.id)
 
 export const buildBookingPushPayload = (
   event: BookingPushEvent,
@@ -102,6 +107,6 @@ export const buildBookingPushPayload = (
     // Um aviso por agendamento: o cancelamento substitui o "novo" na
     // central de notificações em vez de empilhar.
     tag: `booking-${booking.id}`,
-    url: bookingPushUrl(booking.date),
+    url: bookingPushUrl(booking),
   }
 }
