@@ -28,6 +28,9 @@ Variables_) todas são obrigatórias.
 | `CLOUDINARY_CLOUD_NAME` | Nome da conta Cloudinary onde ficam as fotos dos serviços (_Settings → API Keys_).                                                                                                                    |
 | `CLOUDINARY_API_KEY`    | Chave da API da Cloudinary.                                                                                                                                                                           |
 | `CLOUDINARY_API_SECRET` | Segredo da API da Cloudinary. Só o servidor usa; nunca vai para o navegador. Sem as três variáveis o cadastro de serviços continua funcionando, mas o envio de foto fica indisponível (a tela avisa). |
+| `VAPID_PUBLIC_KEY`      | Chave pública VAPID das notificações push do painel. É a única das três que vai para o navegador. Gere o par com `npx web-push generate-vapid-keys`.                                                  |
+| `VAPID_PRIVATE_KEY`     | Chave privada VAPID (do mesmo par). Só o servidor usa; nunca vai para o navegador nem para o repositório. Trocar o par invalida os aparelhos ativados: cada um precisa ativar de novo.                |
+| `VAPID_SUBJECT`         | Contato do responsável, no formato `mailto:email@dominio`. Sem as três variáveis VAPID, a tela de notificações avisa que não está configurada.                                                        |
 
 ### Login com Google: URI de redirecionamento
 

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   ArrowLeftIcon,
+  BellIcon,
   CalendarDaysIcon,
   CalendarRangeIcon,
   ClockIcon,
@@ -57,10 +58,14 @@ const isActive = (pathname: string, { href, also = [] }: NavItem) =>
  *
  * No celular as cinco seções ficam numa linha de abas de largura igual, com o
  * ícone em cima do texto; a partir de `sm` o ícone vai para o lado. "Voltar ao
- * site" fica na linha do logo, separado das seções.
+ * site" e o sino de Notificações ficam na linha do logo, separados das
+ * seções.
  */
+const NOTIFICATIONS_HREF = "/admin/notificacoes"
+
 const AdminNav = () => {
   const pathname = usePathname()
+  const notificationsActive = matches(pathname, NOTIFICATIONS_HREF)
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--brand-gold-line)] bg-[var(--brand-moss)] text-[var(--brand-cream)]">
@@ -76,13 +81,32 @@ const AdminNav = () => {
           </span>
         </Link>
 
-        <Link
-          href="/"
-          className="flex items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-[var(--brand-cream-muted)] transition-colors hover:bg-white/10 hover:text-[var(--brand-cream)] focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none sm:text-sm"
-        >
-          <ArrowLeftIcon className="size-4" aria-hidden="true" />
-          Voltar ao site
-        </Link>
+        <div className="flex items-center gap-1">
+          {/* Notificações fica fora das abas: uma sexta aba não cabe em
+              320px, e é uma tela de configurar uma vez. */}
+          <Link
+            href={NOTIFICATIONS_HREF}
+            aria-label="Notificações"
+            title="Notificações"
+            aria-current={notificationsActive ? "page" : undefined}
+            className={cn(
+              "flex size-10 items-center justify-center rounded-md transition-colors hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none",
+              notificationsActive
+                ? "text-[var(--brand-gold)]"
+                : "text-[var(--brand-cream-muted)] hover:text-[var(--brand-cream)]",
+            )}
+          >
+            <BellIcon className="size-5" aria-hidden="true" />
+          </Link>
+
+          <Link
+            href="/"
+            className="flex items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-[var(--brand-cream-muted)] transition-colors hover:bg-white/10 hover:text-[var(--brand-cream)] focus-visible:ring-2 focus-visible:ring-[var(--brand-gold)] focus-visible:outline-none sm:text-sm"
+          >
+            <ArrowLeftIcon className="size-4" aria-hidden="true" />
+            Voltar ao site
+          </Link>
+        </div>
       </div>
 
       <nav aria-label="Seções do painel">

@@ -23,6 +23,11 @@
  * ser 404 e sem dado sensível. Com o banco, os `accessToken` reais também
  * entram na busca: nenhuma resposta anônima pode trazer um.
  *
+ * Push: a tela /admin/notificacoes entra nas rotas protegidas e, com o
+ * banco, endpoint e chaves de toda assinatura (`PushSubscription`) entram na
+ * busca. O service worker (/sw.js), o manifest do painel e os ícones dele são
+ * públicos de propósito: têm de responder 200 e sem dado nenhum.
+ *
  * `--sem-banco` pula a parte do banco e fica só com os padrões genéricos.
  *
  * Cada rota é pedida como HTML e como payload RSC (o que a navegação no client
@@ -48,6 +53,7 @@ const PROTECTED_ROUTES = [
   "/admin/bloqueios",
   "/admin/horarios",
   "/admin/servicos",
+  "/admin/notificacoes",
   "/bookings",
 ]
 
@@ -63,6 +69,12 @@ const PRIVATE_LINK_ROUTES = [
   "/api/agendamento/token-malformado.ics",
 ]
 
+/**
+ * Arquivos do app do painel (PWA), públicos de propósito: o navegador os
+ * busca sem login. Têm de responder 200 e não trazer dado nenhum.
+ */
+const PUBLIC_ASSET_ROUTES = ["/sw.js", "/admin.webmanifest"]
+
 /** Os `<h1>` das telas do admin. */
 const ADMIN_TITLES = [
   "Agendamentos de hoje",
@@ -71,6 +83,7 @@ const ADMIN_TITLES = [
   "Bloqueios",
   "Calendário",
   "Horário de funcionamento",
+  "Notificações",
   "Serviços",
 ]
 
@@ -131,37 +144,52 @@ const SAO_PAULO_DAY = new Intl.DateTimeFormat("en-CA", {
 const loadDbDetectors = async () => {
   const db = new PrismaClient()
   try {
-    const [barbers, bookings, users, blocks, timeBlocks, accessTokens] =
-      await Promise.all([
-        db.barber.findMany({ select: { calendarToken: true } }),
-        db.booking.findMany({
-          select: { guestName: true, guestPhone: true, date: true },
+    const [
+      barbers,
+      bookings,
+      users,
+      blocks,
+      timeBlocks,
+      accessTokens,
+      pushSubscriptions,
+    ] = await Promise.all([
+      db.barber.findMany({ select: { calendarToken: true } }),
+      db.booking.findMany({
+        select: { guestName: true, guestPhone: true, date: true },
+      }),
+      db.user.findMany({ select: { name: true, email: true } }),
+      // O motivo é texto livre do barbeiro ("Médico"...); feriado não é segredo.
+      db.blockedDate.findMany({
+        where: { NOT: { reason: { startsWith: "Feriado" } } },
+        select: { reason: true },
+      }),
+      // Nome do bloqueio de horário, texto livre do barbeiro. Antes da
+      // migração `time_block` a tabela não existe: segue sem esses nomes.
+      db.timeBlock.findMany({ select: { name: true } }).catch((error) => {
+        if (error?.code === "P2021") return []
+        throw error
+      }),
+      // Link privado do agendamento. Antes da migração `booking_access_token`
+      // a coluna não existe: segue sem esses tokens.
+      db.booking
+        .findMany({
+          where: { accessToken: { not: null } },
+          select: { accessToken: true },
+        })
+        .then((rows) => rows.flatMap((row) => row.accessToken ?? []))
+        .catch((error) => {
+          if (error?.code === "P2022") return [] as string[]
+          throw error
         }),
-        db.user.findMany({ select: { name: true, email: true } }),
-        // O motivo é texto livre do barbeiro ("Médico"...); feriado não é segredo.
-        db.blockedDate.findMany({
-          where: { NOT: { reason: { startsWith: "Feriado" } } },
-          select: { reason: true },
-        }),
-        // Nome do bloqueio de horário, texto livre do barbeiro. Antes da
-        // migração `time_block` a tabela não existe: segue sem esses nomes.
-        db.timeBlock.findMany({ select: { name: true } }).catch((error) => {
+      // Assinaturas push do barbeiro (credenciais do aparelho). Antes da
+      // migração `push_subscription` a tabela não existe: segue sem elas.
+      db.pushSubscription
+        .findMany({ select: { endpoint: true, p256dh: true, auth: true } })
+        .catch((error) => {
           if (error?.code === "P2021") return []
           throw error
         }),
-        // Link privado do agendamento. Antes da migração `booking_access_token`
-        // a coluna não existe: segue sem esses tokens.
-        db.booking
-          .findMany({
-            where: { accessToken: { not: null } },
-            select: { accessToken: true },
-          })
-          .then((rows) => rows.flatMap((row) => row.accessToken ?? []))
-          .catch((error) => {
-            if (error?.code === "P2022") return [] as string[]
-            throw error
-          }),
-      ])
+    ])
     const reasons = blocks
       .map((block) => block.reason?.trim() ?? "")
       .filter((reason) => reason.length >= 4)
@@ -204,6 +232,14 @@ const loadDbDetectors = async () => {
       literalDetector("motivo de bloqueio", reasons),
       literalDetector("nome de bloqueio de horário", timeBlockNames),
       literalDetector("token de link de agendamento", accessTokens),
+      literalDetector(
+        "endpoint de push",
+        pushSubscriptions.map((sub) => sub.endpoint),
+      ),
+      literalDetector(
+        "chave de push",
+        pushSubscriptions.flatMap((sub) => [sub.p256dh, sub.auth]),
+      ),
     ]
 
     console.log(
@@ -211,7 +247,8 @@ const loadDbDetectors = async () => {
         `${new Set(guestNames).size} nome(s) de cliente, ${new Set(userNames).size} nome(s) e ` +
         `${new Set(emails).size} e-mail(s) de usuário, ${new Set(reasons).size} motivo(s) de ` +
         `bloqueio, ${new Set(timeBlockNames).size} nome(s) de bloqueio de horário e ` +
-        `${accessTokens.length} token(s) de link de agendamento para procurar.`,
+        `${accessTokens.length} token(s) de link de agendamento e ` +
+        `${pushSubscriptions.length} assinatura(s) push para procurar.`,
     )
     return { detectors, upcomingDays }
   } finally {
@@ -248,6 +285,10 @@ const main = async () => {
       route,
       expect: "notFound" as const,
     })),
+    ...PUBLIC_ASSET_ROUTES.map((route) => ({
+      route,
+      expect: "ok" as const,
+    })),
   ]
 
   for (const { route, expect } of checks) {
@@ -281,7 +322,12 @@ const main = async () => {
           (variant.name === "RSC" &&
             response.status === 200 &&
             body.includes("NEXT_HTTP_ERROR_FALLBACK;404"))
-        const isExpected = expect === "redirect" ? isRedirect : isNotFound
+        const isExpected =
+          expect === "redirect"
+            ? isRedirect
+            : expect === "notFound"
+              ? isNotFound
+              : response.status === 200
         if (!isExpected) unexpected++
         for (const detector of detectors) {
           const count = detector.count(body)
@@ -308,7 +354,9 @@ const main = async () => {
         details.push(
           expect === "redirect"
             ? `sem redirecionar em ${unexpected} de ${ATTEMPTS}`
-            : `sem 404 em ${unexpected} de ${ATTEMPTS}`,
+            : expect === "notFound"
+              ? `sem 404 em ${unexpected} de ${ATTEMPTS}`
+              : `sem 200 em ${unexpected} de ${ATTEMPTS}`,
         )
       }
       console.log(
@@ -320,7 +368,7 @@ const main = async () => {
   console.log("")
   if (leaks > 0) {
     console.log(
-      `FALHOU: ${leaks} resposta(s) com dado sensível, sem redirecionar ou sem 404.`,
+      `FALHOU: ${leaks} resposta(s) com dado sensível ou com o status errado.`,
     )
     process.exit(1)
   }

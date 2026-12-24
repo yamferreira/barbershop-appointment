@@ -4,9 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // Runtime do app: endpoint com pooler (PgBouncer em transaction mode).
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
   // Migrations: endpoint direto, mesmo host sem o sufixo `-pooler`. O Prisma
   // Migrate usa advisory locks, que são de sessão e não sobrevivem ao
   // transaction pooling — por ali uma migração longa pode travar no meio.
@@ -44,19 +44,45 @@ model Session {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String?   @unique
-  emailVerified DateTime? @map("email_verified")
-  image         String?
-  role          Role      @default(CLIENTE)
-  accounts      Account[]
-  sessions      Session[]
-  bookings      Booking[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                String             @id @default(cuid())
+  name              String?
+  email             String?            @unique
+  emailVerified     DateTime?          @map("email_verified")
+  image             String?
+  role              Role               @default(CLIENTE)
+  accounts          Account[]
+  sessions          Session[]
+  bookings          Booking[]
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   @@map("users")
+}
+
+/// Assinatura de notificação push (Web Push) de um aparelho do barbeiro.
+///
+/// Só as server actions de /admin/notificacoes gravam aqui, sempre com o
+/// `userId` da sessão (nunca um id vindo do navegador), e só para BARBEIRO.
+///
+/// `endpoint`, `p256dh` e `auth` são credenciais: quem os tiver manda
+/// notificação para o aparelho. Nunca vão para log nem para a resposta de uma
+/// página. `endpoint` é único: o mesmo aparelho ativado de novo (ou por outro
+/// barbeiro) reaproveita a linha.
+///
+/// `userAgent` é só um resumo legível ("Chrome · Android"), nunca o user agent
+/// inteiro.
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 enum Role {
@@ -80,12 +106,12 @@ model VerificationToken {
 /// `select`/`include` que chegue ao client: consultas que cruzam a fronteira
 /// pedem só `id` e `name`.
 model Barber {
-  id            String        @id @default(uuid())
-  name          String        @unique
-  active        Boolean       @default(true)
-  calendarToken String        @unique
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id            String         @id @default(uuid())
+  name          String         @unique
+  active        Boolean        @default(true)
+  calendarToken String         @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
   bookings      Booking[]
   blockedDates  BlockedDate[]
   timeBlocks    TimeBlock[]
@@ -141,15 +167,15 @@ model BarbershopService {
 }
 
 model Booking {
-  id         String            @id @default(uuid())
+  id         String        @id @default(uuid())
   userId     String?
   guestName  String?
   guestPhone String?
   date       DateTime
-  status     BookingStatus     @default(CONFIRMADO)
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
-  user       User?             @relation(fields: [userId], references: [id])
+  status     BookingStatus @default(CONFIRMADO)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  user       User?         @relation(fields: [userId], references: [id])
 
   // Duração total do agendamento, congelada no momento da reserva. É a soma
   // das durações dos serviços em `services`, mas guardada aqui de propósito:
