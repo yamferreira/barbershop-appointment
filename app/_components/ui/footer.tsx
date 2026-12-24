@@ -12,8 +12,11 @@ const Footer = () => {
       <div className="space-y-2 py-6 text-center text-sm text-[var(--brand-cream-muted)]">
         {/* Na virada do ano o HTML do servidor pode vir com o ano anterior;
             o navegador corrige sem aviso de hidratação. */}
+        {/* Em tela estreita quebra entre as duas frases, sem deixar uma
+            palavra sozinha na segunda linha. */}
         <p suppressHydrationWarning>
-          © {year} Nobre Barbearia. Todos os direitos reservados.
+          © {year} Nobre Barbearia.{" "}
+          <span className="inline-block">Todos os direitos reservados.</span>
         </p>
         <p>
           <Link

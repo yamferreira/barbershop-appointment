@@ -87,9 +87,11 @@ const BookingShareActions = ({
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {showViewLink && (
+        // Respiro lateral menor que o dos outros botões: com a Inter, o rótulo
+        // cabe numa linha só a partir de 360 px de largura.
         <Button
           asChild
-          className={`${actionClassName} font-bold sm:col-span-2`}
+          className={`${actionClassName} gap-1.5 px-2 font-bold has-[>svg]:px-2 sm:col-span-2`}
         >
           <Link href={linkPath} prefetch={false}>
             <ExternalLinkIcon aria-hidden="true" />
