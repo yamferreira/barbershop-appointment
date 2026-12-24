@@ -32,7 +32,10 @@
  *
  * Cada rota é pedida como HTML e como payload RSC (o que a navegação no client
  * busca), três vezes cada: o tempo de resposta varia entre tentativas, e uma
- * só poderia passar por sorte.
+ * só poderia passar por sorte. A exceção são os arquivos públicos do painel
+ * (/sw.js e o manifest): arquivos estáticos, que o navegador pede sem o
+ * cabeçalho RSC. São pedidos só assim, também três vezes; com o cabeçalho RSC
+ * a Vercel responde 404, um pedido que nenhum navegador faz.
  */
 import { randomBytes } from "crypto"
 import { PrismaClient } from "../app/generated/prisma"
@@ -71,7 +74,8 @@ const PRIVATE_LINK_ROUTES = [
 
 /**
  * Arquivos do app do painel (PWA), públicos de propósito: o navegador os
- * busca sem login. Têm de responder 200 e não trazer dado nenhum.
+ * busca sem login. Têm de responder 200 e não trazer dado nenhum. Pedidos só
+ * como o navegador pede (`BROWSER_VARIANT`), não como HTML/RSC.
  */
 const PUBLIC_ASSET_ROUTES = ["/sw.js", "/admin.webmanifest"]
 
@@ -256,10 +260,25 @@ const loadDbDetectors = async () => {
   }
 }
 
-const VARIANTS = [
+interface Variant {
+  name: "HTML" | "RSC" | "navegador"
+  headers: Record<string, string>
+}
+
+/** Páginas e rotas dinâmicas: como documento HTML e como payload RSC. */
+const PAGE_VARIANTS: readonly Variant[] = [
   { name: "HTML", headers: { Accept: "text/html" } },
   { name: "RSC", headers: { RSC: "1", Accept: "text/x-component" } },
-] as const
+]
+
+/**
+ * Arquivo estático pedido como o navegador pede o service worker e o
+ * manifest: sem o cabeçalho RSC, aceitando qualquer tipo.
+ */
+const BROWSER_VARIANT: Variant = {
+  name: "navegador",
+  headers: { Accept: "*/*" },
+}
 
 const main = async () => {
   console.log(`Alvo: ${baseUrl} (sem login)`)
@@ -280,19 +299,25 @@ const main = async () => {
   let leaks = 0
 
   const checks = [
-    ...routes.map((route) => ({ route, expect: "redirect" as const })),
+    ...routes.map((route) => ({
+      route,
+      expect: "redirect" as const,
+      variants: PAGE_VARIANTS,
+    })),
     ...PRIVATE_LINK_ROUTES.map((route) => ({
       route,
       expect: "notFound" as const,
+      variants: PAGE_VARIANTS,
     })),
     ...PUBLIC_ASSET_ROUTES.map((route) => ({
       route,
       expect: "ok" as const,
+      variants: [BROWSER_VARIANT],
     })),
   ]
 
-  for (const { route, expect } of checks) {
-    for (const variant of VARIANTS) {
+  for (const { route, expect, variants } of checks) {
+    for (const variant of variants) {
       const found = new Map<string, number>()
       const statuses = new Set<number>()
       let unexpected = 0
