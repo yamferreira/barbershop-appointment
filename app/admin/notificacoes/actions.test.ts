@@ -159,7 +159,7 @@ describe("acesso: as três actions exigem barbeiro antes de tudo", () => {
       const firstLine = body
         .slice(body.indexOf("=> {") + 4)
         .trim()
-        .split("\n")[0]
+        .split(/\r?\n/)[0]
       expect(firstLine, name).toBe("const session = await requireBarbeiro()")
     }
 
@@ -168,7 +168,7 @@ describe("acesso: as três actions exigem barbeiro antes de tudo", () => {
       "const AdminNotificacoesPage = async () => {",
     )[1]
     const firstCode = pageBody
-      .split("\n")
+      .split(/\r?\n/)
       .map((line) => line.trim())
       .find((line) => line && !line.startsWith("//"))
     expect(firstCode).toBe("const session = await requireBarbeiro()")
